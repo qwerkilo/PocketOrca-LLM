@@ -1,0 +1,40 @@
+## CodeGraph（优先使用）
+
+仓库已有 `.codegraph/` 索引（Java 115 文件 + `app.js` + `jni_shim.cpp`），文件监听会自动同步改动。
+
+- 查架构、符号、调用路径、「X 在哪」先用 CodeGraph：MCP 工具 `codegraph_explore`，或 shell `codegraph explore "<符号或问题>"`、`codegraph node <符号|路径>`（源码+调用者）、`codegraph callers|callees|impact <符号>`。
+- CodeGraph 返回的源码可直接当已读用；只用 grep/Read 补它没覆盖的（配置、文档、`.sh`、具体细节）。
+- `app/src/main/assets/app.js` 是 151 KB 的单行压缩产物，`grep`/`Read` 会整行吐出；需要看片段用 python 切片或 `grep -o`，改动用精确字符串替换。
+- `.codegraph/` 是本地索引数据，不入库；不需要再 `codegraph init`。
+
+## Fork 上下文（v1.5.5）
+
+- 当前是 `qwerkilo/PocketOrca-LLM` 的 v1.5.5 源码（HEAD `bc70aaf`，vc223），不是旧的 v1.5.0 fork。旧 fork 的 `mod/`、1010 断言测试、CSS、ADR 已不在磁盘。
+- 动手前先读 `CONTEXT.md`、`GLOSSARY.md`、`docs/upstream-sync-v155-design.md` 与 `docs/adr/`（0001–0007）。既定顺序：先带回行为修复（`--alias`、搜索参考文献来源块、搜索等待 20s / 原生超时 3s、测速真机验证后决定去留）→ 出包装机 → 再全站重建 C 玻璃终端 UI（覆盖 11 个页面）→ 再出包装机。
+- 构建路线是混合整包构建（ADR-0006，尚未实现）：Java 从源码编译，assets 用仓库文件，原生库与资源从官方 APK 原样取；自建证书签名（ADR-0005）。不要直接依赖上游 `scripts/build.sh`：它硬编码作者机器路径（`/home/dawoer/npu-llm-apk`、`~/llama-apk/sdk/...`、`~/.annpu-sign.env`），并需要仓库里没有的 `libs-vendored/`、`mtp16-stage/`、`bmoe-dist/`，以及需从 Release 附件下载的 `ocl-libs`。`scripts/build-verify.sh` 同样硬编码作者路径。
+- 我们的自建包用自有签名，安装前必须先卸载官方 v1.5.5（`com.dawoer.npullm`），应用内数据清空；模型文件在外部存储不受影响。
+
+## 代码地图与约定
+
+- UI 是纯 WebView：`app/src/main/assets/index.html`（标记+CSS，约 1485 行，11 个 `page*` 页面）+ `app/src/main/assets/app.js`（压缩单行；含 I18N 字典——`zh-TW`/`en` 翻译表，`zh-CN` 空表走原文——与 `bridge(...)` 调用）；原生接口是 `MainActivity.onCreate` 注册的 `@JavascriptInterface` `AndroidBridge`。
+- UI 硬规则见 ADR-0007：保留全部已有 id/class；不引网络字体/第三方库/WebGL/Canvas；每个 `var(--x)` 必须在 `<style>` 定义；360px 起可用、深浅双主题、触控 ≥44px、`prefers-reduced-motion`；红只用于停止/错误、渐变只给唯一主 CTA；命令预览只显示日志里真实 `[cmd]` 行。
+- 无 Gradle；构建链是手写 `aapt2 + d8 + apksigner`。版本号单一来源在 `scripts/build.sh` 顶部 `VC`/`VN`（`--version-code`/`--version-name` 在 aapt2 link 注入，`index.html` 的 `verLine` 也被注入）。改代码时不要假设 `build.sh` 可直接跑通。
+- 原生进程：主进程之外有 `:tts`、`:asr`、`:mcp`（见 `AndroidManifest.xml`）；服务端口：推理 8080、搜索 8081、RAG 8082、TTS 8084、ASR 8085。
+- `LlamaLogicTest`：要改的只有 `app/src/main/java/com/dawoer/npullm/LlamaLogicTest.java`（`build.sh` 会 grep 其中的 `testVcNNN();` 标记；`app/src/test/.../LlamaLogicTest.java` 是 5508 行的旧副本，没有 `testVc223`）。它是带 `main()` 的 PC JVM 逻辑测试，但仓库目前没有接好的运行命令：编译需要 android-36 平台 jar、`libs-vendored` 里的 jar 和 `test-libs/org-json.jar`。
+- `node tools/i18n-audit.js`（在仓库根运行）：校验 `index.html` 里每个 `data-i18n*` 键都在 `app.js` 的 `zh-TW`/`en` 字典里，并检查欢迎页无硬编码中文。v1.5.5 原始基线就会报缺键（exit 1），先与改动前对比再判断是否是自己引入的。
+- 仓库自带 `prebuilt/htp-libs-16k`（4 个 HTP skel）、`prebuilt/vendor`（vendor 闭包库）、`native/jni_shim.cpp`；`ocl-libs` 不在仓库（按 README 从 Release 附件取）。
+- 文档约定：`docs/agents/` 说明了 issue tracker（`.scratch/<feature>/`）、triage 标签与领域文档；发布说明和 README 有中英双份。
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout: `GLOSSARY.md` and `docs/adr/` at repo root. See `docs/agents/domain.md`.
