@@ -4,14 +4,16 @@
 # Runs after scripts/fork-build.sh and must PASS for the artifact to ship.
 #
 # Usage: scripts/fork-verify.sh [apk]
-#   default: build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk
+#   default: build/fork/PocketOrca-LLM-v1.5.5-fork-vc<VC>.apk
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BT=/root/Android/Sdk/build-tools/34.0.0
-APK="${1:-$ROOT/build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk}"
-VC=223
-VN=1.5.5
+# single source of truth lives in fork-build.sh; keep the gate in lockstep
+VC="$(sed -n 's/^VC=//p' "$ROOT/scripts/fork-build.sh")"
+VN="$(sed -n 's/^VN=//p' "$ROOT/scripts/fork-build.sh")"
+[ -n "$VC" ] && [ -n "$VN" ] || { echo "VERIFY_FAIL: cannot read VC/VN from fork-build.sh"; exit 1; }
+APK="${1:-$ROOT/build/fork/PocketOrca-LLM-v${VN}-fork-vc${VC}.apk}"
 
 fail() { echo "VERIFY_FAIL: $*" >&2; exit 1; }
 ok()   { echo "  ok: $*"; }
@@ -35,6 +37,7 @@ ok "badging (pkg/version/activity)"
 unzip -q -o "$APK" classes.dex -d "$tmp"
 grep -aq 'Lcom/dawoer/npullm/MainActivity;' "$tmp/classes.dex" || fail "MainActivity not in dex"
 grep -aq 'Lcom/dawoer/npullm/ServerService;' "$tmp/classes.dex" || fail "ServerService not in dex"
+grep -aq 'LlamaLogicTest' "$tmp/classes.dex" && fail "test code shipped in APK dex (LlamaLogicTest present)"
 ok "dex entry classes"
 
 # ---- assets: version injected, real UI present ----

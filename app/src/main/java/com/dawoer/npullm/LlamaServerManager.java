@@ -1332,6 +1332,21 @@ final class LlamaServerManager {
         }
         if (!hasJinja) cmd.add("--jinja");
 
+        // vc224 (ticket 02): stable model name in the API — `--alias <model basename>`.
+        // Only if neither the profile nor user extra args already supplied `--alias`
+        // (leave theirs untouched; never duplicate or override).
+        boolean hasAlias = false;
+        for (int i = 0; i < cmd.size(); i++) {
+            if ("--alias".equals(cmd.get(i))) { hasAlias = true; break; }
+        }
+        if (!hasAlias) {
+            String alias = modelPath;
+            int slash = Math.max(alias.lastIndexOf('/'), alias.lastIndexOf('\\'));
+            if (slash >= 0) alias = alias.substring(slash + 1);
+            cmd.add("--alias");
+            cmd.add(alias);
+        }
+
         cmd.add("--host");
         cmd.add(host);
         cmd.add("--port");

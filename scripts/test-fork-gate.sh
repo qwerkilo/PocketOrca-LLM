@@ -9,7 +9,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APK="${1:-$ROOT/build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk}"
+# single source of truth: the artifact version comes from fork-build.sh
+VC="$(sed -n 's/^VC=//p' "$ROOT/scripts/fork-build.sh")"
+VN="$(sed -n 's/^VN=//p' "$ROOT/scripts/fork-build.sh")"
+APK="${1:-$ROOT/build/fork/PocketOrca-LLM-v${VN}-fork-vc${VC}.apk}"
 [ -f "$APK" ] || { echo "GATE_TEST_SKIP: no artifact at $APK" >&2; exit 1; }
 
 tmp="$(mktemp -d)"

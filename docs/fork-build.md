@@ -13,8 +13,9 @@
 ```bash
 # 1) 构建（幂等；工具链与证书缓存在 ~/.pocketorca-fork，构建在 /tmp 暂存目录完成）
 bash scripts/fork-build.sh
-# 产物: build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk
+# 产物: build/fork/PocketOrca-LLM-v1.5.5-fork-vc224.apk   （VC 随 ticket 递增，见脚本顶部 VC=）
 # 尾部打印 FORK_BUILD_OK + sha256；任何关键不变量失败即失败（FORK_BUILD_FAIL）
+# 构建内置 JVM 逻辑门禁（LogicGate）：全绿才继续，见下方「JVM 逻辑门禁」
 
 # 2) 产物校验门（构建后、装机前必跑；PASS 才算可交付）
 bash scripts/fork-verify.sh
@@ -23,13 +24,13 @@ bash scripts/fork-verify.sh
 bash scripts/test-fork-gate.sh
 ```
 
-首次产出（ticket 01 基线，**可复现**）：
+当前产物（ticket 02 基线，**可复现**）：
 
 | 字段 | 值 |
 |---|---|
-| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk` |
-| sha256 | `d791c4a385492cd8ad374ae07eefaafc104915cf00301cf67b1be2120adec016` |
-| 大小 | 128,980,332 bytes（~123 MB） |
+| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc224.apk` |
+| sha256 | `221c315f52d1f2cf43b79d59d138f7fc34ec1697b5100b99236aa3d4d9cbd6bf` |
+| 大小 | 128,853,356 bytes（~123 MB） |
 | 签名证书 | `CN=PocketOrca Fork, OU=dev, O=local, C=TW`（SHA-256 指纹 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`） |
 
 连续两次构建 sha256 完全一致：`classes.dex` 与 `lib/*.so` 的 zip 条目时间戳钉到
@@ -74,7 +75,7 @@ bash scripts/test-fork-gate.sh
 ## 产物校验门覆盖（fork-verify.sh）
 
 1. badging：包名 `com.dawoer.npullm`、versionCode/versionName、launchable-activity。
-2. dex：`MainActivity` / `ServerService` 类存在。
+2. dex：`MainActivity` / `ServerService` 类存在；**测试代码不进 APK**（`LlamaLogicTest` 不得出现在 dex）。
 3. assets：`verLine`/`APP_VER` 版本注入、`pageServer`、JS 入口 `AndroidBridge`/`wsFetch`。
 4. manifest：`uses-native-library libOpenCL`、`foregroundServiceType`（specialUse `0x40000000` +
    microphone `0x80`）、`:tts`/`:asr`/`:mcp` 进程、NotifAlarmReceiver / Search / Speech / Rag 组件。
@@ -82,6 +83,21 @@ bash scripts/test-fork-gate.sh
 6. 原生闭包：`libggml-opencl` NEED `libOpenCL.so` 且不引用 `libOCLstub`、`libOCLstub` SONAME=`libOpenCL.so`、
    `libjnisrv` NEED `libllama-server-impl.so`、非 HTP-skel 库 16KB 页对齐。
 7. 签名：`apksigner verify` 且证书 CN 为本 fork 证书。
+
+## JVM 逻辑门禁（build 内置，ticket 02 起）
+
+`fork-build.sh` 在 `== logic test (PC JVM) ==` 步骤里把主源 + `LlamaLogicTest` + `tools/logic/LogicGate.java`
+编译到独立目录并运行 `LogicGate`（类路径：`logic-classes:test-libs/org-json.jar:android.jar`，
+**test-libs/org-json.jar 必须在 android.jar 之前**，否则真实 `JSONObject` 被 SDK stub 抢走）。
+
+- 只跑**不依赖作者机器文件**的纯逻辑测试（命令构建、splitArgs、ring buffer、streamers、bmoe、
+  内存告警、量化白名单、本 fork 的 `testVc224`）；上游其余 80+ 个测试读 `patch-vc*.py`、
+  `app.js.pristine`、根目录 `build.sh`/`build-verify.sh`、`vendor-libs/*.so`——本仓库不发布这些，
+  不纳入门禁（见 `LogicGate.java` 头部注释）。
+- 每次构建都跑，任一失败即 `FORK_BUILD_FAIL`。`LlamaLogicTest.java` 与 `LogicGate.java` 只编译进
+  `logic-classes`，**从不进 APK dex**（fork-verify.sh 守着）。
+- 版本号变更后：新增 `testVcNNN()` 并把 `testVcNNN();` 加进 `LlamaLogicTest.main()` 与 `LogicGate`
+  （上游惯例：`build.sh` grep `testVcNNN();` 标记）。
 
 ## 已知坑（都已写进脚本/校验，勿回退）
 

@@ -29,8 +29,8 @@ TC="${POCKETORCA_TOOLCHAIN:-/root/.pocketorca-fork/toolchain}"
 BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 FORK_DIR=/root/.pocketorca-fork
 
-# ---- version single source of truth (mirror upstream build.sh vc223) ----
-VC=223
+# ---- version single source of truth (ticket 02: vc224 --alias) ----
+VC=224
 VN=1.5.5
 
 # ---- official upstream APK for native libs ----
@@ -180,14 +180,26 @@ grep -q "APP_VER=\"$VN\"" "$BUILD/assets/app.js" || fail "APP_VER inject"
 # ---- javac ----
 echo "== javac =="
 SRC="$(find "$REPO/app/src/main/java" -name '*.java' | sort)"
+# test code never ships in the APK dex (it is compiled separately for the logic gate)
+SRC_DEX="$(echo "$SRC" | grep -v 'LlamaLogicTest.java')"
 NANO="$(find "$TC/nanohttpd-src" -name '*.java' | sort)"
-echo "  java sources: $(echo "$SRC" | wc -l) + nano $(echo "$NANO" | wc -l)"
-javac --release 11 -encoding UTF-8 -cp "$CP" -d "$BUILD/classes" $SRC $NANO \
+echo "  java sources: $(echo "$SRC_DEX" | wc -l) + nano $(echo "$NANO" | wc -l)"
+javac --release 11 -encoding UTF-8 -cp "$CP" -d "$BUILD/classes" $SRC_DEX $NANO \
   || fail "javac"
 [ -f "$BUILD/classes/com/dawoer/npullm/MainActivity.class" ] || fail "MainActivity.class missing"
 [ -f "$BUILD/classes/fi/iki/elonen/NanoHTTPD.class" ] || fail "NanoHTTPD.class missing"
 grep -Faq 'tryUTF8' "$BUILD/classes/fi/iki/elonen/NanoHTTPD.class" \
   || fail "NanoHTTPD compiled from jar (tryUTF8 missing; the utf8-fallback patch did not reach the class)"
+
+echo "== logic test (PC JVM) =="
+mkdir -p "$BUILD/logic-classes"
+# test code + the fork LogicGate runner, compiled on their own; never in the dex
+javac --release 11 -encoding UTF-8 -cp "$CP" -d "$BUILD/logic-classes" \
+  $SRC $NANO "$REPO/tools/logic/LogicGate.java" || fail "logic javac"
+[ -f "$BUILD/logic-classes/com/dawoer/npullm/LogicGate.class" ] || fail "LogicGate.class missing"
+# test-libs/org-json.jar must precede android.jar so the real JSONObject wins over the SDK stub
+(cd "$REPO" && java -cp "$BUILD/logic-classes:$REPO/test-libs/org-json.jar:$TC/android.jar" \
+  com.dawoer.npullm.LogicGate) || fail "logic gate"
 
 echo "== strip MethodParameters (javac 21 inner-class pitfall; only nanohttpd, like upstream) =="
 strip_method_parameters "$BUILD/classes/fi/iki/elonen"

@@ -14,6 +14,7 @@
   - 设计文档：[`docs/upstream-sync-v155-design.md`](./docs/upstream-sync-v155-design.md)
   - 决策记录：[`docs/adr/`](./docs/adr/): 0001 重建 fork、0002 源码 fork、0003 全站 UI 重建、0004 四项行为修复、0005 自建证书与安装方式、0006 混合整包构建、0007 玻璃终端 UI 规则（重录）
 - 已完成 **ticket 01**（自包含混合整包构建 + 自有签名 + 产物校验门）：`bash scripts/fork-build.sh` → `fork-verify.sh`（VERIFY_OK）→ `test-fork-gate.sh`（GATE_TEST_OK），产出自有证书签名的 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk`。构建/工具链/装机细节见 [`docs/fork-build.md`](./docs/fork-build.md)。尚未装机（ticket 05）。
+- 已完成 **ticket 02**（推理启动命令注入 `--alias <模型文件名>`，vc224）：`LlamaServerManager.buildCommand` 在 `--host/--port` 前注入 `--alias <模型 basename>`（profile/extraArgs 已带 `--alias` 则不重复）；构建内置 JVM 逻辑门禁（`LogicGate`，ticket 02 起）跑 25 个纯逻辑测试 + `testVc224`，260 断言全绿；产物 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc224.apk`（sha256 `221c315f52d1f2cf43b79d59d138f7fc34ec1697b5100b99236aa3d4d9cbd6bf`，可复现），校验门与门自测通过。真机验证模型别名生效在 05 首次装机验收中确认。下一步：ticket 03（参考文献来源块）。
 
 ## 待办顺序（已定）
 

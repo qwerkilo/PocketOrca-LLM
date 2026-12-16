@@ -144,6 +144,7 @@ public final class LlamaLogicTest {
         testVc221r2();
         testVc222();
         testVc223();
+        testVc224();
         testVc149();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
@@ -168,7 +169,7 @@ public final class LlamaLogicTest {
         eq(ro > 0 && "off".equals(cmd[ro + 1]), true, "reasoning off = --reasoning off explicit (0906 finding)");
         eq(idx(cmd, "--host"), cmd.length - 4, "host flag appended");
         eq(cmd[cmd.length - 1], "8080", "port appended last");
-        eq(idx(cmd, "--device"), cmd.length - 15, "HTP0 before host/port (v0.5: threads+reasoning off)");
+        eq(idx(cmd, "--device"), cmd.length - 17, "HTP0 before host/port (v0.5: threads+reasoning off)");
 
         // reasoning on appends flag
         String[] cmdR = LlamaServerManager.buildCommand("/x/libllamaserver.so", HTP,
@@ -244,8 +245,8 @@ public final class LlamaLogicTest {
         // §4.1A rule 1: --threads passed on ALL profiles, incl. htp
         String[] h = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0", 8080, 8192, "off", 6, false, 0, 0);
         eq(idx(h, "--threads") > 0 && "6".equals(h[idx(h, "--threads") + 1]), true, "htp: --threads 6 appended");
-        eq(idx(h, "--threads"), h.length - 13, "htp: --threads lands right before host/port");
-        eq(idx(h, "--device"), h.length - 15, "htp: HTP0 before the host/port block (incl reasoning off)");
+        eq(idx(h, "--threads"), h.length - 15, "htp: --threads lands right before host/port");
+        eq(idx(h, "--device"), h.length - 17, "htp: HTP0 before the host/port block (incl reasoning off)");
         eq(contains(h, "--no-kv-offload"), false, "htp: kv-offload default on = no flag");
 
         String[] o = LlamaServerManager.buildCommand("/x/e", OCL, "/s/m.gguf", "0.0.0.0", 8080, 8192, "off", 8, true, 0, 0);
@@ -6083,7 +6084,7 @@ public final class LlamaLogicTest {
             eq(lsm.contains("cmd.add(\"--jinja\")"), true, "vc199G: --jinja 入 argv");
             String[] cmd = LlamaServerManager.buildCommand("/x/e", "--no-mmap -m {MODEL}", "/s/m.gguf",
                     "127.0.0.1", 8080, 8192, "off", 4, false, 0, 0);
-            eq(idx(cmd, "--jinja"), cmd.length - 5, "vc199H: --jinja 紧跟 --host 之前");
+            eq(idx(cmd, "--jinja"), cmd.length - 7, "vc199H: --jinja 在 --host 之前（vc224 起 --alias 在其后）");
             eq(ms.contains("PROTO_TAG = \"vc" + buildVc() + "-mcp4\""), true, "vc199I: proto 串跟 VC");
             eq(bh.contains("VC=223"), true, "vc199J: build.sh VC=199");
             eq(bh.contains("patch-vc199.py"), true, "vc199K: build.sh 重放 patch-vc199");
@@ -7388,6 +7389,56 @@ public final class LlamaLogicTest {
     static String readSrc(String rel) throws Exception {
         return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(rel)),
                 java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** vc224 (ticket 02): --alias <model basename> on every llama-server exec profile
+     *  command; exactly once; profile/extraArgs wins over the derived basename;
+     *  fixed --host/--port tail preserved. */
+    static void testVc224() {
+        System.out.println("== vc224: --alias injection (fork ticket 02) ==");
+        String HTP = "--no-mmap -m {MODEL} --ctx-size 8192 -fa on -ngl 99 --device HTP0";
+        String OCL = "--no-mmap -m {MODEL} --ctx-size 8192 -fa on -ngl 99";
+        String path = "/storage/emulated/0/Download/models/Qwen2.5-7B-Instruct-Q4_0.gguf";
+        String base = "Qwen2.5-7B-Instruct-Q4_0.gguf";
+
+        // A) normal command: --alias <basename> present, exactly once, before --host
+        String[] cmd = LlamaServerManager.buildCommand("/x/libllamaserver.so", HTP, path,
+                "0.0.0.0", 8080, 8192, "off", 4, false, 0, 0);
+        eq(count(cmd, "--alias"), 1, "vc224A: --alias exactly once");
+        int ai = idx(cmd, "--alias");
+        eq(ai > 0 && base.equals(cmd[ai + 1]), true, "vc224A: --alias value = model basename");
+        eq(idx(cmd, "--host") > ai, true, "vc224A: --alias lands before --host");
+        eq(cmd[cmd.length - 1], "8080", "vc224A: port still appended last");
+        eq(idx(cmd, "--host"), cmd.length - 4, "vc224A: --host tail position unchanged");
+
+        // B) profile already carries --alias: not duplicated, profile's value kept
+        String[] p = LlamaServerManager.buildCommand("/x/libllamaserver.so",
+                "-m {MODEL} --alias my-model --ctx-size 8192", path,
+                "0.0.0.0", 8080, 8192, "off", 4, false, 0, 0);
+        eq(count(p, "--alias"), 1, "vc224B: profile --alias not duplicated");
+        eq(p[idx(p, "--alias") + 1], "my-model", "vc224B: profile --alias value kept");
+
+        // C) extraArgs carries --alias (and a --host/--port must still be dropped):
+        //    extraArgs wins, exactly once, host/port from the builder still last
+        String[] e = LlamaServerManager.buildCommand("/x/libllamaserver.so", OCL, path,
+                "127.0.0.1", 8080, 8192, "off", 4, false, 0, 0, null,
+                "--alias extra-name --host 9.9.9.9 --port 1", "q8_0", "");
+        eq(count(e, "--alias"), 1, "vc224C: extraArgs --alias not duplicated");
+        eq(e[idx(e, "--alias") + 1], "extra-name", "vc224C: extraArgs --alias value kept");
+        eq(contains(e, "9.9.9.9"), false, "vc224C: extraArgs --host dropped (fixed tail wins)");
+        eq(e[e.length - 1], "8080", "vc224C: builder --port still last");
+        eq(e[e.length - 3], "127.0.0.1", "vc224C: builder --host value in place");
+
+        // D) basename strips trailing dirs; Windows separator handled too
+        String[] w = LlamaServerManager.buildCommand("/x/libllamaserver.so", "-m {MODEL}",
+                "C:\\models\\tiny.gguf", "0.0.0.0", 8080, 4096, "off", 2, false, 0, 0);
+        eq(w[idx(w, "--alias") + 1], "tiny.gguf", "vc224D: basename derived from backslash path");
+
+        // E) no profile --host/--port override risk: --alias never duplicates when
+        //    the model path itself contains no directory (already a basename)
+        String[] n = LlamaServerManager.buildCommand("/x/libllamaserver.so", OCL, "m.gguf",
+                "0.0.0.0", 8080, 4096, "off", 2, false, 0, 0);
+        eq(n[idx(n, "--alias") + 1], "m.gguf", "vc224E: bare basename model path kept");
     }
 
 }
