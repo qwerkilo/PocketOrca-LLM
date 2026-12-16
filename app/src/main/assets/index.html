@@ -318,6 +318,34 @@ input[type="range"] { flex: 1; max-width: 46%; accent-color: var(--primary); hei
   vertical-align: -2px; animation: blink 1s steps(1) infinite;
 }
 @keyframes blink { 50% { opacity: 0; } }
+/* search answers: reference source rows under the bot bubble.
+   vc225 ticket 03 — parsed from the same search block sent to the model;
+   each row is a tap target (>=44px) that copies its URL, never navigates. */
+.bubble.bot .chatRefs { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.chatRefs .chatRefsLabel {
+  font-size: 10.5px; color: var(--faint); text-transform: uppercase;
+  letter-spacing: .06em; margin-bottom: 1px;
+}
+.chatRefRow {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 4px 2px; border-radius: 8px; cursor: pointer;
+}
+.chatRefRow:active { background: var(--border); }
+.chatRefNum {
+  flex: none; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--dim); font-size: 11px; line-height: 1;
+}
+.chatRefBody { flex: 1; min-width: 0; }
+.chatRefTitle {
+  display: block; font-size: 12.5px; font-weight: 600; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chatRefUrl {
+  display: block; font-size: 10.5px; color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 #chatInput {
   background: var(--surface2); color: var(--text); border: 1px solid var(--border);
   border-radius: 10px; padding: 10px; font-size: 14px; resize: none; user-select: text;

@@ -15,6 +15,7 @@
   - 决策记录：[`docs/adr/`](./docs/adr/): 0001 重建 fork、0002 源码 fork、0003 全站 UI 重建、0004 四项行为修复、0005 自建证书与安装方式、0006 混合整包构建、0007 玻璃终端 UI 规则（重录）
 - 已完成 **ticket 01**（自包含混合整包构建 + 自有签名 + 产物校验门）：`bash scripts/fork-build.sh` → `fork-verify.sh`（VERIFY_OK）→ `test-fork-gate.sh`（GATE_TEST_OK），产出自有证书签名的 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk`。构建/工具链/装机细节见 [`docs/fork-build.md`](./docs/fork-build.md)。尚未装机（ticket 05）。
 - 已完成 **ticket 02**（推理启动命令注入 `--alias <模型文件名>`，vc224）：`LlamaServerManager.buildCommand` 在 `--host/--port` 前注入 `--alias <模型 basename>`（profile/extraArgs 已带 `--alias` 则不重复）；构建内置 JVM 逻辑门禁（`LogicGate`，ticket 02 起）跑 25 个纯逻辑测试 + `testVc224`，260 断言全绿；产物 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc224.apk`（sha256 `221c315f52d1f2cf43b79d59d138f7fc34ec1697b5100b99236aa3d4d9cbd6bf`，可复现），校验门与门自测通过。真机验证模型别名生效在 05 首次装机验收中确认。下一步：ticket 03（参考文献来源块）。
+- 已完成 **ticket 03**（联网搜索回答底部参考文献来源块，vc225）：纯 JS `wsParseRefs` 从发给模型的同一份搜索块（LF/CRLF、多来源、跳过缺 URL 条目）解析 `{编号,标题,URL}`；`wsRenderRefs` 在回答气泡底部渲染「参考文献」区（编号/标题/URL、≥44px 触控），仅本轮来源、不串到更早气泡；点击复制 URL 并 toast「链接已复制」，失败走 `fallbackCopy` 兜底、绝不导航，不新增原生桥。i18n 补 `参考文献`/`链接已复制` 的 zh-TW/en。新建无头 Chromium 行为测试缝 `tools/chat-refs-test.mjs`（真实 assets + AndroidBridge stub，26 断言，含截图）。构建内置 JVM 逻辑门 260 断言全绿；产物 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc225.apk`（sha256 `107b4bb3bd1ed9a8c41842fe892b7a83003fad91be868f9fb3adc3d5e43c60db`，可复现），校验门与门自测通过，i18n 审计相对改动前无新增缺失键。真机确认来源行外观与点击复制在 05 首次装机验收中。下一步：ticket 04（搜索等待 20s / 发送键反馈 / 原生 3s 超时）。
 
 ## 待办顺序（已定）
 

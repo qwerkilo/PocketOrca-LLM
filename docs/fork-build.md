@@ -24,12 +24,12 @@ bash scripts/fork-verify.sh
 bash scripts/test-fork-gate.sh
 ```
 
-当前产物（ticket 02 基线，**可复现**）：
+当前产物（ticket 03 基线，**可复现**）：
 
 | 字段 | 值 |
 |---|---|
-| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc224.apk` |
-| sha256 | `221c315f52d1f2cf43b79d59d138f7fc34ec1697b5100b99236aa3d4d9cbd6bf` |
+| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc225.apk` |
+| sha256 | `107b4bb3bd1ed9a8c41842fe892b7a83003fad91be868f9fb3adc3d5e43c60db` |
 | 大小 | 128,853,356 bytes（~123 MB） |
 | 签名证书 | `CN=PocketOrca Fork, OU=dev, O=local, C=TW`（SHA-256 指纹 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`） |
 
@@ -45,7 +45,7 @@ bash scripts/test-fork-gate.sh
 
 ## 版本号单一来源
 
-`scripts/fork-build.sh` 顶部 `VC=223` / `VN=1.5.5`。经 `aapt2 link --version-code/--version-name`
+`scripts/fork-build.sh` 顶部 `VC=225` / `VN=1.5.5`。经 `aapt2 link --version-code/--version-name`
 注入 manifest，并 `sed` 注入 `assets/index.html` 的 `verLine` 与 `assets/app.js` 的 `APP_VER`。
 后续迭代只递增 `VC`。
 
@@ -99,6 +99,26 @@ bash scripts/test-fork-gate.sh
 - 版本号变更后：新增 `testVcNNN()` 并把 `testVcNNN();` 加进 `LlamaLogicTest.main()` 与 `LogicGate`
   （上游惯例：`build.sh` grep `testVcNNN();` 标记）。
 
+## 浏览器行为测试缝（无头 Chromium，ticket 03 起）
+
+纯前端行为（assets 里的 `index.html` + `app.js`）不进 APK 的 dex 逻辑门，所以另有一条缝：
+用 Playwright 无头 Chromium 加载**真实的** `app/src/main/assets/index.html` + `app.js`
+（页面加载前注入 `AndroidBridge` stub 与可控剪贴板/execCommand 间谍），驱动真实的
+`onWsResult` / `onChatDone` / 点击路径做断言。
+
+```bash
+# 首次装依赖（浏览器用本机 ms-playwright 缓存里的 Chromium，不重新下载）
+npm install --prefix /tmp/opencode/pw playwright-core
+# 运行（当前覆盖 ticket 03 的「参考文献」块，26 断言）
+node tools/chat-refs-test.mjs
+# 顺带出一张证据截图
+SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
+```
+
+- 新增前端行为测试时，直接在该脚本里加断言段（`ok()` / `eq()` 计数，任一失败即退出码 1）。
+- `playwright-core` 不在本机时可用 `PW_CORE_DIR=/path/to/dir` 指向含 `node_modules` 的目录。
+- 与 `fork-build.sh` 的逻辑门互补：逻辑门验 Java 宿主行为，这条验 WebView 前端行为。
+
 ## 已知坑（都已写进脚本/校验，勿回退）
 
 - **NanoHTTPD 必须从源码编译**：`tryUTF8` 存在于 `.class` 而非注释标记（注释不落 class）；
@@ -118,7 +138,7 @@ bash scripts/test-fork-gate.sh
 # 1) 卸载官方 v1.5.5（不同签名不能覆盖安装；应用内数据清空，外部存储模型文件保留）
 adb uninstall com.dawoer.npullm
 # 2) 安装本 fork 包
-adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk
+adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc225.apk
 ```
 
 应用内设置（服务器地址、模型配置等）会清空，需重新配置；`/sdcard/.../models` 下的模型文件不受影响。
