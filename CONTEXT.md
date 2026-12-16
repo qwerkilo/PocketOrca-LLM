@@ -6,13 +6,14 @@
 基底是上游 v1.5.5 源码（commit `bc70aaf`，versionCode 223 / versionName 1.5.5，`com.dawoer.npullm`）。
 词汇表见 [`GLOSSARY.md`](./GLOSSARY.md)。
 
-## 当前状态（2026-12-15）
+## 当前状态（2026-12-16）
 
 - 上游 v1.5.5 官方包已装在设备上（sha256 `eed71cb5…`，签名 ANNPU-LM）。
 - 旧 v1.5.0 fork 的工作区、补丁层、测试套件与 ADR 已不在本机磁盘上；本仓是一份干净的 v1.5.5 起点。
-- 重建方案已通过 grill 定稿，尚未开始实现：
+- 重建方案已通过 grill 定稿：
   - 设计文档：[`docs/upstream-sync-v155-design.md`](./docs/upstream-sync-v155-design.md)
   - 决策记录：[`docs/adr/`](./docs/adr/): 0001 重建 fork、0002 源码 fork、0003 全站 UI 重建、0004 四项行为修复、0005 自建证书与安装方式、0006 混合整包构建、0007 玻璃终端 UI 规则（重录）
+- 已完成 **ticket 01**（自包含混合整包构建 + 自有签名 + 产物校验门）：`bash scripts/fork-build.sh` → `fork-verify.sh`（VERIFY_OK）→ `test-fork-gate.sh`（GATE_TEST_OK），产出自有证书签名的 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk`。构建/工具链/装机细节见 [`docs/fork-build.md`](./docs/fork-build.md)。尚未装机（ticket 05）。
 
 ## 待办顺序（已定）
 
@@ -23,5 +24,5 @@
 
 - `app/src/main/java/com/dawoer/npullm/` — Android 源码（115 个 Java 文件）：`MainActivity`、`LlamaServerManager`、`search/`、`rag/` 等。
 - `app/src/main/assets/` — `index.html`（110 KB）、`app.js`（151 KB，构建后的单行资产）、`engines.json`、`profiles.json`；与官方 APK 逐字节一致。
-- `scripts/` — 上游作者的构建/校验脚本，`build.sh` 依赖仓库里缺失的文件（见设计文档「已验证事实」），不直接可用。
+- `scripts/` — 上游作者的构建/校验脚本（`build.sh`、`build-verify.sh`）硬编码作者机器路径，**不可直接跑**；本 fork 的构建用 `scripts/fork-build.sh`、校验门 `scripts/fork-verify.sh`、门自测 `scripts/test-fork-gate.sh`（见 [`docs/fork-build.md`](./docs/fork-build.md)）。`tools/strip-methodparameters.py` 在 dex 前清理 javac 21 内部类构造器的 `MethodParameters`。
 - `docs/` — 上游发布说明、用户指南、领域文档约定（`docs/agents/`）。

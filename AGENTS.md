@@ -11,14 +11,14 @@
 
 - 当前是 `qwerkilo/PocketOrca-LLM` 的 v1.5.5 源码（HEAD `bc70aaf`，vc223），不是旧的 v1.5.0 fork。旧 fork 的 `mod/`、1010 断言测试、CSS、ADR 已不在磁盘。
 - 动手前先读 `CONTEXT.md`、`GLOSSARY.md`、`docs/upstream-sync-v155-design.md` 与 `docs/adr/`（0001–0007）。既定顺序：先带回行为修复（`--alias`、搜索参考文献来源块、搜索等待 20s / 原生超时 3s、测速真机验证后决定去留）→ 出包装机 → 再全站重建 C 玻璃终端 UI（覆盖 11 个页面）→ 再出包装机。
-- 构建路线是混合整包构建（ADR-0006，尚未实现）：Java 从源码编译，assets 用仓库文件，原生库与资源从官方 APK 原样取；自建证书签名（ADR-0005）。不要直接依赖上游 `scripts/build.sh`：它硬编码作者机器路径（`/home/dawoer/npu-llm-apk`、`~/llama-apk/sdk/...`、`~/.annpu-sign.env`），并需要仓库里没有的 `libs-vendored/`、`mtp16-stage/`、`bmoe-dist/`，以及需从 Release 附件下载的 `ocl-libs`。`scripts/build-verify.sh` 同样硬编码作者路径。
+- 构建路线是混合整包构建（ADR-0006，已由 ticket 01 实现）：Java 从源码编译成 dex，assets 用仓库文件，原生库从官方 APK 原样复制，资源由仓库 `res/` 经 aapt2 link 生成，自有证书签名（ADR-0005）。真实命令与工具链/依赖/校验门/装机指引见 `docs/fork-build.md`：`bash scripts/fork-build.sh` → `bash scripts/fork-verify.sh`（产物校验门，PASS 才可交付）→ `bash scripts/test-fork-gate.sh`（门自测，正反两向）。不要直接依赖上游 `scripts/build.sh`：它硬编码作者机器路径（`/home/dawoer/npu-llm-apk`、`~/llama-apk/sdk/...`、`~/.annpu-sign.env`），并需要仓库里没有的 `libs-vendored/`、`mtp16-stage/`、`bmoe-dist/`，以及需从 Release 附件下载的 `ocl-libs`。`scripts/build-verify.sh` 同样硬编码作者路径。
 - 我们的自建包用自有签名，安装前必须先卸载官方 v1.5.5（`com.dawoer.npullm`），应用内数据清空；模型文件在外部存储不受影响。
 
 ## 代码地图与约定
 
 - UI 是纯 WebView：`app/src/main/assets/index.html`（标记+CSS，约 1485 行，11 个 `page*` 页面）+ `app/src/main/assets/app.js`（压缩单行；含 I18N 字典——`zh-TW`/`en` 翻译表，`zh-CN` 空表走原文——与 `bridge(...)` 调用）；原生接口是 `MainActivity.onCreate` 注册的 `@JavascriptInterface` `AndroidBridge`。
 - UI 硬规则见 ADR-0007：保留全部已有 id/class；不引网络字体/第三方库/WebGL/Canvas；每个 `var(--x)` 必须在 `<style>` 定义；360px 起可用、深浅双主题、触控 ≥44px、`prefers-reduced-motion`；红只用于停止/错误、渐变只给唯一主 CTA；命令预览只显示日志里真实 `[cmd]` 行。
-- 无 Gradle；构建链是手写 `aapt2 + d8 + apksigner`。版本号单一来源在 `scripts/build.sh` 顶部 `VC`/`VN`（`--version-code`/`--version-name` 在 aapt2 link 注入，`index.html` 的 `verLine` 也被注入）。改代码时不要假设 `build.sh` 可直接跑通。
+- 无 Gradle；构建链是手写 `aapt2 + d8 + apksigner`。版本号单一来源在 `scripts/fork-build.sh` 顶部 `VC`/`VN`（`--version-code`/`--version-name` 在 aapt2 link 注入，`index.html` 的 `verLine` 与 `app.js` 的 `APP_VER` 也被注入）。上游 `scripts/build.sh` 不可直接跑通；本 fork 用 `scripts/fork-build.sh`。本机是 ARM：aapt2/zipalign 经 box64 跑（`nftw` 警告无害），d8 用 `bash $BT/d8.x86_64`；`chmod +x` 在 sdcard 不生效，一律 `bash scripts/...` 调用。
 - 原生进程：主进程之外有 `:tts`、`:asr`、`:mcp`（见 `AndroidManifest.xml`）；服务端口：推理 8080、搜索 8081、RAG 8082、TTS 8084、ASR 8085。
 - `LlamaLogicTest`：要改的只有 `app/src/main/java/com/dawoer/npullm/LlamaLogicTest.java`（`build.sh` 会 grep 其中的 `testVcNNN();` 标记；`app/src/test/.../LlamaLogicTest.java` 是 5508 行的旧副本，没有 `testVc223`）。它是带 `main()` 的 PC JVM 逻辑测试，但仓库目前没有接好的运行命令：编译需要 android-36 平台 jar、`libs-vendored` 里的 jar 和 `test-libs/org-json.jar`。
 - `node tools/i18n-audit.js`（在仓库根运行）：校验 `index.html` 里每个 `data-i18n*` 键都在 `app.js` 的 `zh-TW`/`en` 字典里，并检查欢迎页无硬编码中文。v1.5.5 原始基线就会报缺键（exit 1），先与改动前对比再判断是否是自己引入的。

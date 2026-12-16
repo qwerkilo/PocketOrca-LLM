@@ -2,7 +2,7 @@
 
 仓库的 `scripts/build.sh` 是上游作者自己机器的脚本，依赖仓库里根本没有的文件：50+ 个 `patch-*.py`/`apply-*.py`（`app.js` 只提交了最终成品）、`libs-vendored`（jsoup、kotlin-stdlib、sherpa-onnx classes、shizuku jar、NanoHTTPD 补丁源）、原生库暂存目录（`~/npu-llm-apk/mtp16-stage`、`bmoe-dist`、`vendor-libs-sherpa` 与 llama.cpp 源码）以及 android-36 的 `android.jar`。决定采用混合整包构建：Java 从仓库源码全量编译成 dex，assets 用仓库文件，原生库与资源从官方 APK 原样取用，自建证书签名，自写一份自包含构建脚本（不追上游 `build.sh`）。
 
-**Status**: accepted (2026-12-15)
+**Status**: implemented (2026-12-16, ticket 01) — see `docs/fork-build.md` for the real commands, toolchain, gate coverage and install guidance. `scripts/fork-build.sh` (build) + `scripts/fork-verify.sh` (artifact gate) + `scripts/test-fork-gate.sh` (gate self-test) produce a signed APK at `build/fork/PocketOrca-LLM-v1.5.5-fork-vc223.apk`.
 
 ## Considered Options
 
