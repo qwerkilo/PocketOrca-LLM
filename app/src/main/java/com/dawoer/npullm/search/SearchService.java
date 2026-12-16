@@ -100,8 +100,8 @@ public class SearchService {
     }
 
     // ===== tunables =====
-    public static final int CONNECT_TIMEOUT_MS = 8000;
-    public static final int READ_TIMEOUT_MS = 8000;
+    public static final int CONNECT_TIMEOUT_MS = 3000;
+    public static final int READ_TIMEOUT_MS = 3000;
     static final String BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/124.0.0.0 Mobile Safari/537.36";

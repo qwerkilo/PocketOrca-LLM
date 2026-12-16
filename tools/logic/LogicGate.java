@@ -54,6 +54,7 @@ public final class LogicGate {
         run("testVc135SearxngSchema", () -> LlamaLogicTest.testVc135SearxngSchema());
         run("testVc221r2", () -> LlamaLogicTest.testVc221r2());
         run("testVc224", () -> LlamaLogicTest.testVc224());
+        run("testVc226", () -> LlamaLogicTest.testVc226());
         System.out.println("\nLOGIC_GATE_RESULT: " + LlamaLogicTest.pass + " passed, "
                 + LlamaLogicTest.fail + " failed");
         if (LlamaLogicTest.fail > 0) System.exit(1);

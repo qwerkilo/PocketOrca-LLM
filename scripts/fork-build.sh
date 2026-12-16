@@ -29,8 +29,8 @@ TC="${POCKETORCA_TOOLCHAIN:-/root/.pocketorca-fork/toolchain}"
 BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 FORK_DIR=/root/.pocketorca-fork
 
-# ---- version single source of truth (ticket 02: vc224 --alias) ----
-VC=225
+# ---- version single source of truth (ticket 04: vc226 search timeouts 3s) ----
+VC=226
 VN=1.5.5
 
 # ---- official upstream APK for native libs ----

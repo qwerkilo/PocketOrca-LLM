@@ -145,6 +145,7 @@ public final class LlamaLogicTest {
         testVc222();
         testVc223();
         testVc224();
+        testVc226();
         testVc149();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
@@ -7439,6 +7440,14 @@ public final class LlamaLogicTest {
         String[] n = LlamaServerManager.buildCommand("/x/libllamaserver.so", OCL, "m.gguf",
                 "0.0.0.0", 8080, 4096, "off", 2, false, 0, 0);
         eq(n[idx(n, "--alias") + 1], "m.gguf", "vc224E: bare basename model path kept");
+    }
+
+    static void testVc226() {
+        System.out.println("== vc226: search per-engine timeouts = 3s (fork ticket 04) ==");
+        eq(SearchService.CONNECT_TIMEOUT_MS, 3000, "vc226: connect timeout is 3000ms");
+        eq(SearchService.READ_TIMEOUT_MS, 3000, "vc226: read timeout is 3000ms");
+        eq(SearchService.CONNECT_TIMEOUT_MS == SearchService.READ_TIMEOUT_MS, true,
+                "vc226: connect == read (one single budget)");
     }
 
 }
