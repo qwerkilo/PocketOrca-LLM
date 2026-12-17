@@ -758,6 +758,82 @@ body.light #log { color:#d9e3de; }
   #logPanel { grid-column:2; grid-row:1 / -1; position:sticky; top:12px; max-height:82vh; }
   #pageServer.log-open.active #logPanel { display:flex; flex-direction:column; }
 }
+/* ---------- RAG / Speech / ASR / MCP pages (ticket 11): glass system ----------
+   These four service-detail pages share the upstream compact card syntax
+   (lines above); this layer re-scales it to the glass system without touching
+   any id/class/onclick (ADR-0007, memory #496). Buttons/inputs are ≥44px. */
+#pageRag, #pageSpeech, #pageAsr, #pageMcp { gap: 10px; padding: 2px 12px 12px; }
+#pageRag .ptitle, #pageSpeech .ptitle, #pageAsr .ptitle, #pageMcp .ptitle { margin-bottom: 2px; }
+#pageRag .card, #pageSpeech .card, #pageAsr .card, #pageMcp .card { padding: 14px 16px; }
+#pageRag .card-title, #pageSpeech .card-title, #pageAsr .card-title, #pageMcp .card-title { margin-bottom: 4px; }
+#pageRag .prow, #pageSpeech .prow, #pageAsr .prow, #pageMcp .prow { padding: 9px 2px; min-height: 44px; align-items: center; }
+#pageRag .prow .plabel, #pageSpeech .prow .plabel, #pageAsr .prow .plabel, #pageMcp .prow .plabel { font-size: var(--fs-b); color: var(--dim); }
+#pageRag .prow b, #pageSpeech .prow b, #pageAsr .prow b, #pageMcp .prow b { font-size: var(--fs-b); font-weight: 600; }
+#pageRag .prow b.idle, #pageSpeech .prow b.idle, #pageAsr .prow b.idle, #pageMcp .prow b.idle,
+#pageRag .prow #ragDirTxt.idle { color: var(--faint); }
+#pageRag .prow b.running, #pageRag .prow b.ok, #pageSpeech .prow b.running,
+#pageAsr .prow b.running, #pageMcp .prow b.running { color: var(--ok); }
+#pageRag .prow .dim-line, #pageSpeech .prow .dim-line, #pageAsr .prow .dim-line, #pageMcp .prow .dim-line { font-size: var(--fs-b); }
+#ragKeyTxt, #speechKeyTxt, #asrKeyTxt, #mcpCfgKey { font-size: var(--fs-m) !important; }
+#pageRag .btn-row, #pageSpeech .btn-row, #pageAsr .btn-row, #pageMcp .btn-row { gap: 10px; margin-top: 10px; align-items: stretch; }
+/* glass control scale (≥44px), overriding the compact 7×12px buttons */
+#pageRag .card button, #pageSpeech .card button, #pageAsr .card button, #pageMcp .card button {
+  min-height: 44px; padding: 10px 16px; font-size: var(--fs-b); border-radius: var(--r-btn);
+  background: var(--surface2); border: 1px solid var(--line); color: var(--text); font-weight: 400;
+}
+#pageRag .card button:active, #pageSpeech .card button:active, #pageAsr .card button:active,
+#pageMcp .card button:active { background: var(--surface2); filter: brightness(.94); }
+#pageRag .btn-row > button, #pageSpeech .card .btn-row > button, #pageAsr .card .btn-row > button,
+#pageMcp .card .btn-row > button { flex: 1 1 0; min-width: 0; }
+#pageRag .btn-row.inline > button, #pageSpeech .card .btn-row.inline > button,
+#pageAsr .card .btn-row.inline > button { flex: 0 0 auto; }
+/* ASR hold-to-talk: tall flat primary-shaped target (gradient stays on the unique CTA) */
+#pageAsr .card .btn-row > #btnAsrRec { min-height: 56px; font-size: var(--fs-t); font-weight: 600; letter-spacing: 0; border-color: var(--border); }
+/* inputs / selects → glass control scale */
+#pageRag input, #pageSpeech input, #pageAsr input, #pageMcp input,
+#pageRag select, #pageSpeech select, #pageAsr select, #pageMcp select {
+  min-height: 44px; padding: 10px 12px; font-size: var(--fs-b); border-radius: var(--r-btn);
+  background: var(--surface2); border: 1px solid var(--line); color: var(--text);
+}
+#pageRag input:focus, #pageSpeech input:focus, #pageAsr input:focus, #pageMcp input:focus,
+#pageRag select:focus, #pageSpeech select:focus, #pageAsr select:focus, #pageMcp select:focus { border-color: var(--primary); outline: none; }
+/* mono data surfaces (library hits, synth/recognition output) */
+#pageRag pre, #pageSpeech pre, #pageAsr pre {
+  background: var(--surface2); border: 1px solid var(--line); border-radius: var(--r-btn);
+  padding: 10px 12px; font-family: var(--mono); font-size: var(--fs-m); line-height: 1.6;
+  white-space: pre-wrap; word-break: break-word; color: var(--dim);
+}
+/* RAG library list → glass rows */
+#pageRag .liblist { margin-top: 6px; }
+#pageRag .librow { padding: 9px 4px; min-height: 44px; font-size: var(--fs-m); color: var(--dim); border-top-color: var(--line); }
+#pageRag .librow b { color: var(--text); font-weight: 600; }
+#pageRag .librow button { min-height: 40px; padding: 8px 14px; }
+/* hint text / secondary labels */
+#pageRag .phint, #pageSpeech .phint, #pageAsr .phint, #pageMcp .phint { font-size: var(--fs-m); color: var(--faint); }
+#pageRag .dim-line, #pageSpeech .dim-line, #pageAsr .dim-line, #pageMcp .dim-line { font-size: var(--fs-m); color: var(--faint); }
+#pageSpeech .card p.dim-line, #pageAsr .card p.dim-line { font-size: var(--fs-m); line-height: 1.55; color: var(--faint); }
+/* MCP permission / tool card chrome */
+#mcpPermState, #mcpToolCount { color: var(--faint); font-size: var(--fs-m); }
+#mcpToolCard .phint { line-height: 1.55; margin-bottom: 10px; }
+#mcpToolList { font-size: var(--fs-b); line-height: 1.6; color: var(--dim); }
+#mcpToolResult { border-top-color: var(--line) !important; color: var(--dim); }
+#speechModels, #asrModels, #speechFiles, #asrFiles { font-size: var(--fs-m); }
+#speechModels > div, #asrModels > div { min-height: 40px; font-size: var(--fs-m); }
+/* RAG (2 cards) & MCP (3 cards): two columns at ≥900, like Settings/Search */
+@media (min-width: 900px) {
+  #pageRag.active, #pageMcp.active {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 1040px;
+    align-items: start;
+  }
+  #pageRag.active > .card, #pageMcp.active > .card { max-width: none; }
+  #pageRag.active > .ptitle, #pageMcp.active > .ptitle { grid-column: 1 / -1; }
+  #pageRag.active > button, #pageMcp.active > button { grid-column: 1 / -1; }
+  /* MCP has 3 cards: the tool-test card fills the second row full-width */
+  #pageMcp.active > #mcpToolCard { grid-column: 1 / -1; }
+}
+/* display-level ptitle must never wrap on narrow screens (e.g. long EN sub) */
+.ptitle h2 { flex: 0 0 auto; white-space: nowrap; }
+.ptitle .ptitle-sub { flex: 0 1 auto; min-width: 0; }
 /* ---------- reduced motion: numbers land instantly, no pulse/blink ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
@@ -1321,6 +1397,10 @@ body.light #log { color:#d9e3de; }
       <button id="btnWsMain" onclick="wsSrvToggle()" data-i18n="启动搜索服务">启动搜索服务</button>
     </div>
           <div class="page" id="pageRag">
+      <div class="ptitle">
+        <h2 data-i18n="知识库">知识库</h2>
+        <div class="ptitle-sub" data-i18n="文档索引与检索 · 实验">文档索引与检索 · 实验</div>
+      </div>
       <div class="card" id="ragCard">
         <div class="card-title" data-i18n-t="知识库 RAG（实验）"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>知识库 RAG（实验）</div>
         <div class="prow"><div class="plabel"><div data-i18n="状态">状态</div></div><b id="ragState" class="idle">off</b></div>
@@ -1345,6 +1425,10 @@ body.light #log { color:#d9e3de; }
     </div>
 
     <div class="page" id="pageSpeech">
+      <div class="ptitle">
+        <h2 data-i18n="语音合成">语音合成</h2>
+        <div class="ptitle-sub" data-i18n="文字转语音 · TTS">文字转语音 · TTS</div>
+      </div>
       <div class="card" id="speechCard">
         <div class="card-title" data-i18n-t="语音合成 TTS"><svg class="ic" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 12a7 7 0 0 1-14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>语音合成 TTS</div>
         <div class="prow"><div class="plabel"><div data-i18n="状态">状态</div></div><b id="speechState" class="idle">off</b></div>
@@ -1365,6 +1449,10 @@ body.light #log { color:#d9e3de; }
     </div>
 
     <div class="page" id="pageAsr">
+      <div class="ptitle">
+        <h2 data-i18n="语音识别">语音识别</h2>
+        <div class="ptitle-sub" data-i18n="语音转文字 · ASR">语音转文字 · ASR</div>
+      </div>
       <div class="card" id="asrCard">
         <div class="card-title" data-i18n-t="语音识别 ASR"><svg class="ic" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 12a7 7 0 0 1-14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>语音识别 ASR</div>
         <div class="prow"><div class="plabel"><div data-i18n="状态">状态</div></div><b id="asrState" class="idle">off</b></div>
@@ -1383,6 +1471,10 @@ body.light #log { color:#d9e3de; }
       <button id="btnAsrToggle" onclick="asrToggle()" data-i18n-t="启动服务">启动服务</button>
     </div>
     <div class="page" id="pageMcp">
+      <div class="ptitle">
+        <h2 data-i18n="MCP">MCP</h2>
+        <div class="ptitle-sub" data-i18n="本机接口 · 权限与工具">本机接口 · 权限与工具</div>
+      </div>
       <div class="card" id="mcpCfgCard">
         <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6z"/><path d="M12 18v4"/></svg><span data-i18n="MCP 服务">MCP 服务</span></div>
         <div class="prow"><div class="plabel"><div data-i18n="状态">状态</div></div><b id="mcpCfgState" class="idle">off</b></div>
