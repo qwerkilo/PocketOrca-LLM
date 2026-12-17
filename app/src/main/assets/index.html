@@ -414,7 +414,7 @@ body.light #header h1, body.light .w-card b { color: #10151f; }
    Phones (<700px CSS) are untouched: the max-width only clamps on wide screens.
    Content column centers at 640px so cards/buttons keep a usable proportion,
    and the tab bar floats centered instead of stretching edge-to-edge. */
-.page > .card, .page > button:not(.seg button):not(.tab), #chatInputRow, #logToolbar {
+.page > .card, .page > button:not(.seg button):not(.tab), .page > .ptitle, #chatInputRow, #logToolbar {
   width: 100%; max-width: 640px; margin-left: auto; margin-right: auto;
 }
 #logwrap { width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; }
@@ -550,9 +550,160 @@ body.light #header h1, body.light .w-card b { color: #10151f; }
 #paramsCliHead .chev { margin-left: auto; font-size: 14px; transition: transform .18s; }
 #paramsCliCard.open #paramsCliHead .chev { transform: rotate(90deg); }
 #btnSend { padding: 10px; font-size: 14px; }
+
+/* ============ glass-terminal design system (ticket 08, variant B selected) ============
+   Additive override layer: keeps every original rule intact; later = wins.
+   Palette = graphite neutral ramp + single green accent + 3 text roles (ADR-0007/0009).
+   Type: 6 sizes (display 20 · title 15 · body 14 · meta 12 · micro 10.5 · mono 20)
+   Weight: 400 body / 600 emphasis. Red = stop/error only. Gradient = unique CTA only. */
+:root {
+  --bg:#0e1116; --surface:#14181e; --surface2:#1a1f26;
+  --border:rgba(214,222,232,.09); --line:rgba(214,222,232,.09);
+  --text:#eef1f5; --text-hi:#eef1f5; --dim:#a3acb8; --faint:#6b7480; --muted:#6b7480;
+  --primary:#34d399; --primary-hi:#3fd39b;
+  --ok:#34d399; --warn:#f5b74a; --err:#ef5a5a;
+  --r-card:18px; --r-btn:12px; --r-pill:999px;
+  --cta:linear-gradient(180deg,#3fd39b,#22b478); --cta-ink:#08130d;
+  --ring:rgba(52,211,153,.45);
+  --font:-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+  /* 6-step type scale, 400/600 weights (ADR-0007): display/title/body/meta/micro/mono */
+  --fs-d:20px; --fs-t:15px; --fs-b:14px; --fs-m:12px; --fs-u:10.5px; --fs-mono:20px;
+  /* 4px-base spacing scale (levels 8/12/16/24/32/48) */
+  --sp-8:8px; --sp-12:12px; --sp-16:16px; --sp-24:24px; --sp-32:32px; --sp-48:48px;
+}
+body.light {
+  --bg:#f2f4f8; --surface:#ffffff; --surface2:#eef1f6;
+  --border:#d5dbe5; --line:#d5dbe5;
+  --text:#1a2230; --text-hi:#10151f; --dim:#5b6676; --faint:#8d97a6; --muted:#8d97a6;
+  --primary:#0b8a57; --primary-hi:#0a7a4c;
+  --ok:#0b8a57; --warn:#b97d10; --err:#d33;
+  --cta:linear-gradient(180deg,#2fc78c,#1ba96b); --cta-ink:#06130d;
+  --ring:rgba(11,138,87,.35);
+}
+body { font-family:var(--font); font-size:var(--fs-b); }
+/* ---------- type scale (6 steps, 400/600) ---------- */
+#header h1 { font-size:var(--fs-t); font-weight:600; letter-spacing:-.01em; }
+/* ---------- cards: 18px radius, hairline, sentence-case titles ---------- */
+.card { border-radius:var(--r-card); background:var(--surface); border:1px solid var(--line); }
+.card-title {
+  text-transform:none; letter-spacing:0; font-weight:600; font-size:var(--fs-m); color:var(--dim);
+}
+/* ---------- status dot: ring instead of glow; pulse 3x then steady ---------- */
+#stateDot { width:8px; height:8px; }
+#stateDot.running { box-shadow:none; }
+#stateDot.error { box-shadow:none; }
+/* ---------- unique primary CTA: green gradient + dark ink ---------- */
+#btnMain, #btnWsMain, #btnSend, #btnMcpMain, #btnOutboxMain,
+#btnRagToggle, #btnSpeechToggle, #btnAsrToggle, #wAccept {
+  background:var(--cta); color:var(--cta-ink); border:none; border-radius:var(--r-btn);
+}
+#btnMain:active, #btnWsMain:active, #btnSend:active, #btnMcpMain:active,
+#btnOutboxMain:active, #btnRagToggle:active, #btnSpeechToggle:active,
+#btnAsrToggle:active, #wAccept:active { background:var(--primary); }
+#btnMain.stop, #btnWsMain.stop, #btnRagToggle.stop, #btnSpeechToggle.stop,
+#btnAsrToggle.stop, #btnMcpMain.stop, #btnOutboxMain.stop { background:#7f1d1d; color:#fecaca; }
+/* ---------- accent elements: CTA gradient bg + dark ink (readable in both themes) ---------- */
+.seg button.active { background:var(--cta); color:var(--cta-ink); }
+.seg button:disabled.active { background:var(--surface2); color:var(--err); }
+.chip.on { background:var(--cta); border-color:transparent; color:var(--cta-ink); }
+#btnWs.on, #btnKb.on { background:var(--cta); color:var(--cta-ink); }
+/* ---------- nav: quiet active pill (chrome is one surface step, not status color) ---------- */
+#tabbar { background:transparent; border-top:1px solid var(--line); }
+.tab.active { color:var(--text); background:var(--surface2); border-radius:12px; margin:4px 2px; }
+.tab.active::before { content:none; }
+/* ---------- focus-visible only on interactive elements ---------- */
+:focus { outline:none; }
+:focus-visible { outline:2px solid var(--ring); outline-offset:2px; border-radius:4px; }
+/* ---------- mono text surfaces (log) keep high contrast ---------- */
+#log { color:var(--primary); }
+body.light #log { color:#0b8a57; }
+/* ---------- Server instrument (ticket 08) ---------- */
+#pageServer { gap:8px; }
+.ptitle {
+  display:flex; align-items:center; gap:8px; padding:2px 0 0;
+}
+.ptitle h2 { font-size:var(--fs-d); font-weight:600; color:var(--text-hi); letter-spacing:-.02em; }
+.ptitle .ptitle-sub { font-size:var(--fs-m); color:var(--faint); margin-top:2px; }
+#instCard { padding:12px 14px; }
+.inst-grid {
+  display:grid; grid-template-columns:repeat(3,1fr); gap:10px 8px;
+}
+.inst-cell { min-width:0; }
+.inst-label { font-size:var(--fs-u); color:var(--faint); margin-bottom:3px; }
+.inst-val {
+  font-size:13px; font-weight:600; color:var(--text); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis;
+}
+.inst-num {
+  font-family:var(--mono); font-size:var(--fs-mono); font-weight:600; color:var(--text-hi);
+  font-variant-numeric:tabular-nums; letter-spacing:-.01em;
+}
+#cmdCard { padding:12px 14px; }
+.cmdmono {
+  font-family:var(--mono); font-size:11.5px; line-height:1.6; color:var(--dim);
+  white-space:pre-wrap; word-break:break-all; user-select:text; margin:0;
+}
+.cmdmono .c-cmd { color:var(--primary); font-weight:600; }
+.cmdmono .c-alias { color:var(--primary); }
+.cmdmono .c-health { color:var(--ok); font-weight:600; }
+.cmdmono .c-err { color:var(--err); font-weight:600; }
+/* ---------- horizon (log last line + entry) ---------- */
+#horizon {
+  display:flex; align-items:center; gap:8px; width:100%; min-height:44px;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card);
+  padding:8px 12px; cursor:pointer; text-align:left;
+}
+#horizon .h-dot { flex:none; width:6px; height:6px; border-radius:50%; background:var(--faint); }
+#horizon .h-line {
+  flex:1; min-width:0; font-family:var(--mono); font-size:11px; color:var(--dim);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#horizon .h-more { flex:none; font-size:11.5px; color:var(--primary); font-weight:600; }
+/* ---------- wide-screen shell: left icon rail + content 760 ---------- */
+#navrail {
+  display:none; flex-direction:column; gap:4px; width:64px;
+  border-right:1px solid var(--line); background:var(--bg);
+  padding:12px 8px; align-items:stretch;
+}
+#navrail .nbtn {
+  display:flex; flex-direction:column; align-items:center; gap:4px; min-height:52px;
+  justify-content:center; border:none; background:none; color:var(--faint);
+  border-radius:12px; font-size:10px; cursor:pointer; padding:4px 2px;
+}
+#navrail .nbtn.active { color:var(--text); background:var(--surface2); }
+#navrail .nbtn svg.ic { width:20px; height:20px; }
+@media (min-width:900px) {
+  #navrail { display:flex; position:fixed; left:0; top:0; bottom:0; z-index:5; }
+  body { padding-left:64px; }
+  #tabbar { display:none; }
+  .page { max-width:760px; margin:0 auto; }
+  .page > .card, .page > button:not(.seg button):not(.tab), #chatAttachBar, #logToolbar {
+    max-width:640px;
+  }
+  #logwrap { max-width:640px; }
+}
+/* ---------- reduced motion: numbers land instantly, no pulse/blink ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation:none !important; transition:none !important; }
+  #stateDot { transition:none; }
+}
+
 </style>
 </head>
 <body>
+
+  <nav id="navrail">
+    <button class="nbtn active" data-page="pageServices">
+      <svg class="ic" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span>服务</span>
+    </button>
+    <button class="nbtn" data-page="pageChat">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Chat</span>
+    </button>
+    <button class="nbtn" data-page="pageSettings">
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span>
+    </button>
+  </nav>
 
   <div id="header">
     <h1>PocketOrca-LLM</h1>
@@ -667,6 +818,34 @@ body.light #header h1, body.light .w-card b { color: #10151f; }
     </div>
 
     <div class="page" id="pageServer">
+
+      <div class="ptitle">
+        <h2 data-i18n="服务">服务</h2>
+        <div class="ptitle-sub" id="serverSub" data-i18n="推理引擎">推理引擎</div>
+      </div>
+
+      <div class="card" id="instCard">
+        <div class="inst-grid">
+          <div class="inst-cell"><div class="inst-label" data-i18n="模型">模型</div><div class="inst-val" id="instModel">—</div></div>
+          <div class="inst-cell"><div class="inst-label" data-i18n="上下文">上下文</div><div class="inst-num" id="instCtx">—</div></div>
+          <div class="inst-cell"><div class="inst-label" data-i18n="KV">KV</div><div class="inst-val" id="instKv">—</div></div>
+          <div class="inst-cell"><div class="inst-label" data-i18n="引擎">引擎</div><div class="inst-val" id="instEngine">—</div></div>
+          <div class="inst-cell"><div class="inst-label" data-i18n="端口">端口</div><div class="inst-num" id="instPort">—</div></div>
+          <div class="inst-cell"><div class="inst-label" data-i18n="记忆">记忆</div><div class="inst-num" id="instMem">—</div></div>
+        </div>
+      </div>
+
+      <div class="card" id="cmdCard" style="display:none">
+        <div class="card-title"><span data-i18n="命令预览">命令预览</span></div>
+        <pre class="cmdmono" id="cmdPreview"></pre>
+      </div>
+
+      <button id="horizon" onclick="gotoPage('pageCli')">
+        <span class="h-dot" id="horizonDot"></span>
+        <span class="h-line" id="horizonLine">—</span>
+        <span class="h-more"><span data-i18n="日志">日志</span> ›</span>
+      </button>
+
 
       <div class="card" id="endpointCard">
         <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span data-i18n="服务端点">服务端点</span></div>

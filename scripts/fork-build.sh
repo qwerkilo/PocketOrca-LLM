@@ -30,7 +30,7 @@ BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 FORK_DIR=/root/.pocketorca-fork
 
 # ---- version single source of truth (ticket 04: vc226 search timeouts 3s) ----
-VC=226
+VC=227
 VN=1.5.5
 
 # ---- official upstream APK for native libs ----
@@ -181,7 +181,7 @@ grep -q "APP_VER=\"$VN\"" "$BUILD/assets/app.js" || fail "APP_VER inject"
 # Adds libfrida-gadget.so + config to lib/arm64-v8a and calls FridaGadget.load() as the
 # first statement of MainActivity.onCreate. Used to attach a frida client over loopback
 # without Root/Shizuku for on-device acceptance; the artifact is a -gadget.apk test copy.
-if [ "$FORK_GADGET" = "1" ]; then
+if [ "${FORK_GADGET:-}" = "1" ]; then
   GADGET="$TC/frida-gadget-17.32.1.so"
   [ -f "$GADGET" ] || fail "frida-gadget missing: $GADGET"
   echo "== frida-gadget: stage patched java + inject lib =="
@@ -201,7 +201,7 @@ fi
 
 # ---- javac ----
 echo "== javac =="
-if [ "$FORK_GADGET" = "1" ]; then
+if [ "${FORK_GADGET:-}" = "1" ]; then
   SRC="$(find "$BUILD/jsrc" -name '*.java' | sort)"
 else
   SRC="$(find "$REPO/app/src/main/java" -name '*.java' | sort)"
@@ -281,7 +281,7 @@ ensure_keystore
 "$BT/apksigner" verify "$BUILD/app-release.apk" || fail "apksigner verify"
 
 OUT_APK="$REPO/build/fork/PocketOrca-LLM-v$VN-fork-vc$VC.apk"
-if [ "$FORK_GADGET" = "1" ]; then
+if [ "${FORK_GADGET:-}" = "1" ]; then
   OUT_APK="$REPO/build/fork/PocketOrca-LLM-v$VN-fork-vc$VC-gadget.apk"
 fi
 mkdir -p "$(dirname "$OUT_APK")"

@@ -24,13 +24,13 @@ bash scripts/fork-verify.sh
 bash scripts/test-fork-gate.sh
 ```
 
-当前产物（ticket 04 基线，**可复现**）：
+当前产物（ticket 08 基线，**可复现**）：
 
 | 字段 | 值 |
 |---|---|
-| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc226.apk` |
-| sha256 | `f521de38e4faecec988cae14caedbb31fc78752117fdbe9d08e800f9eab8c202` |
-| 大小 | 128,853,356 bytes（~123 MB） |
+| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc227.apk` |
+| sha256 | `bab23807675fc58f0f24291feab62a0443d0d2a6476f40dec17b76351cf74ca1` |
+| 大小 | 128,857,452 bytes（~123 MB） |
 | 签名证书 | `CN=PocketOrca Fork, OU=dev, O=local, C=TW`（SHA-256 指纹 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`） |
 
 连续两次构建 sha256 完全一致：`classes.dex` 与 `lib/*.so` 的 zip 条目时间戳钉到
@@ -142,7 +142,7 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
 # 1) 卸载官方 v1.5.5（不同签名不能覆盖安装；应用内数据清空，外部存储模型文件保留）
 adb uninstall com.dawoer.npullm
 # 2) 安装本 fork 包
-adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc226.apk
+adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc227.apk
 ```
 
 应用内设置（服务器地址、模型配置等）会清空，需重新配置；`/sdcard/.../models` 下的模型文件不受影响。
