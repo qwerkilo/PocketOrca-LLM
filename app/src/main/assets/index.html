@@ -834,6 +834,42 @@ body.light #log { color:#d9e3de; }
 /* display-level ptitle must never wrap on narrow screens (e.g. long EN sub) */
 .ptitle h2 { flex: 0 0 auto; white-space: nowrap; }
 .ptitle .ptitle-sub { flex: 0 1 auto; min-width: 0; }
+/* ---------- ticket 12: Services hub + Outbox page into the glass-terminal system ---------- */
+/* --- Services hub: glass rows, ≥44px touch, hairline icon buttons --- */
+#pageServices { gap: 8px; padding: 2px 12px 12px; }
+#pageServices .card { padding: 9px 12px; }
+#pageServices .svc-row { gap: 12px; min-height: 44px; }
+#pageServices .svc-name { font-size: var(--fs-b); }
+#pageServices .svc-addr { font-size: var(--fs-m); margin-top: 6px; }
+#pageServices .svc-key { font-size: var(--fs-m); margin-top: 6px; }
+#pageServices .svc-btn,
+#pageServices .svc-gear { width: 44px; height: 44px; border-radius: var(--r-btn); border: 1px solid var(--border); }
+#pageServices .svc-btn { background: var(--surface2); color: var(--dim); }
+#pageServices .svc-gear { background: var(--surface2); color: var(--dim); }
+#pageServices .svc-btn svg.ic,
+#pageServices .svc-gear svg.ic { width: 20px; height: 20px; }
+#pageServices .svc-btn:active, #pageServices .svc-gear:active { background: var(--border); color: var(--text); }
+/* --- Outbox page: glass cards, ≥44px controls, status values stay neutral --- */
+#pageOutbox { gap: 10px; padding: 2px 12px 12px; }
+#pageOutbox .card { padding: 11px 14px; }
+#pageOutbox .card-title { margin-bottom: 6px; }
+#pageOutbox .prow { min-height: 44px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+#pageOutbox .card input, #pageOutbox .card select {
+  min-height: 44px; border-radius: var(--r-btn); font-size: var(--fs-b);
+}
+#pageOutbox .card button { min-height: 44px; border-radius: var(--r-btn); font-size: var(--fs-b); font-weight: 600; }
+#pageOutbox .card button:active { background: var(--border); }
+#pageOutbox .btn-row { gap: 8px; margin-top: 10px; }
+#pageOutbox .card .phint { font-size: var(--fs-m); line-height: 1.5; }
+/* digest text stays on the text ramp, not tinted */
+#notifDigestText { color: var(--dim); }
+/* ---------- cross-page status-text pass (baseline #535): color belongs to the
+   status dot / status pill / horizon dot, never to status VALUE text ---------- */
+.svc-addr.ok { color: var(--dim); }   /* running service address line stays neutral */
+#pageRag .prow b.running, #pageRag .prow b.ok,
+#pageSpeech .prow b.running, #pageSpeech .prow b.ok,
+#pageAsr .prow b.running, #pageAsr .prow b.ok,
+#pageMcp .prow b.running, #pageMcp .prow b.ok { color: var(--dim); }
 /* ---------- reduced motion: numbers land instantly, no pulse/blink ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
@@ -865,6 +901,11 @@ body.light #log { color:#d9e3de; }
 
     <!-- ================= SERVER PAGE ================= -->
     <div class="page active" id="pageServices">
+
+      <div class="ptitle">
+        <h2 data-i18n="服务">服务</h2>
+        <span class="ptitle-sub" data-i18n="全部本机服务">全部本机服务</span>
+      </div>
 
       <div class="card" id="svcInfCard">
         <div class="svc-row">
@@ -1504,6 +1545,10 @@ body.light #log { color:#d9e3de; }
 
 
     <div class="page" id="pageOutbox">
+      <div class="ptitle">
+        <h2 data-i18n="主动推送">主动推送</h2>
+        <span class="ptitle-sub" data-i18n="通知汇总与推送设置">通知汇总与推送设置</span>
+      </div>
       <div class="card" id="outboxCfgCard">
         <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg><span data-i18n="主动推送">主动推送</span></div>
         <div class="prow"><div class="plabel"><div data-i18n="状态">状态</div></div><span id="outboxCfgState" class="dim-line" style="flex:1;text-align:right;line-height:1.45;word-break:break-word;">未运行</span></div>

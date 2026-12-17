@@ -28,9 +28,9 @@ bash scripts/test-fork-gate.sh
 
 | 字段 | 值 |
 |---|---|
-| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc230.apk` |
-| sha256 | `17f877048fd3322d37008d079ab767c971236e163afa2d291be828a55b4769ad` |
-| 大小 | 128,857,452 bytes（~123 MB） |
+| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc231.apk` |
+| sha256 | `761e16d1666c0faeb26fbff5f1f52fb58ab657fa54235a1024cbae8838043d6d` |
+| 大小 | 128,861,548 bytes（~123 MB） |
 | 签名证书 | `CN=PocketOrca Fork, OU=dev, O=local, C=TW`（SHA-256 指纹 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`） |
 
 连续两次构建 sha256 完全一致：`classes.dex` 与 `lib/*.so` 的 zip 条目时间戳钉到
@@ -142,7 +142,7 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
 # 1) 卸载官方 v1.5.5（不同签名不能覆盖安装；应用内数据清空，外部存储模型文件保留）
 adb uninstall com.dawoer.npullm
 # 2) 安装本 fork 包
-adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc230.apk
+adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc231.apk
 ```
 
 应用内设置（服务器地址、模型配置等）会清空，需重新配置；`/sdcard/.../models` 下的模型文件不受影响。
