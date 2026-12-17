@@ -48,6 +48,8 @@ async function main() {
   ok(!!pending, "search pending id set");
   const btnText = await page.locator("#btnChatSend").textContent();
   eq(btnText, "Searching…", "send button shows Searching… during wait");
+  const btnClsWait = await page.locator("#btnChatSend").getAttribute("class");
+  ok(!!(btnClsWait || "").includes("searching"), "send button gets .searching during wait");
   const wsFetch = await page.evaluate(() => window.__bridgeCalls.filter((c) => c[0] === "wsFetch"));
   eq(wsFetch.length, 1, "wsFetch called once");
   if (wsFetch[0]) {
@@ -83,6 +85,23 @@ async function main() {
   eq(rows, 2, "2 refs rendered after successful search");
   const btnAfter = await page.locator("#btnChatSend").textContent();
   eq(btnAfter, "Send", "send button restored to Send after done");
+  const btnClsDone = await page.locator("#btnChatSend").getAttribute("class");
+  ok(!(btnClsDone || "").includes("searching"), ".searching removed once the wait ends");
+  // stop state: textContent 停止 -> .stop (red), back to 发送 -> removed
+  await page.evaluate(() => {
+    const b = document.getElementById("btnChatSend");
+    b.textContent = (typeof T === "function") ? T("停止") : "停止";
+  });
+  await page.waitForTimeout(40);
+  const btnClsStop = await page.locator("#btnChatSend").getAttribute("class");
+  ok(!!(btnClsStop || "").includes("stop"), "send button gets .stop while streaming (text=停止)");
+  await page.evaluate(() => {
+    const b = document.getElementById("btnChatSend");
+    b.textContent = (typeof T === "function") ? T("发送") : "发送";
+  });
+  await page.waitForTimeout(40);
+  const btnClsBack = await page.locator("#btnChatSend").getAttribute("class");
+  ok(!(btnClsBack || "").includes("stop"), ".stop removed back at 发送");
   const inputEnabled = await page.locator("#chatInput").evaluate((el) => el.disabled);
   eq(inputEnabled, false, "chat input re-enabled after done");
 

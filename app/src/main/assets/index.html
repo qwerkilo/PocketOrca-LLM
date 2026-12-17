@@ -683,6 +683,30 @@ body.light #log { color:#0b8a57; }
   }
   #logwrap { max-width:640px; }
 }
+/* ---------- Chat page (ticket 09): glass system, composer card, bubble scale ---------- */
+#pageChat { overflow:hidden; }
+#chatScroll { scroll-behavior:smooth; }
+#chatEmpty { color:var(--faint); font-size:var(--fs-m); padding:12px; }
+.bubble { border-radius:var(--r-btn); font-size:var(--fs-b); line-height:1.6; padding:10px 14px; }
+.bubble.user { background:var(--surface2); color:var(--text); border:1px solid var(--line); border-bottom-right-radius:4px; }
+.bubble.bot { background:var(--surface); color:var(--text); border:1px solid var(--line); border-bottom-left-radius:4px; }
+.bubble.bot .think { font-size:var(--fs-m); border-left:2px solid var(--line); color:var(--faint); }
+.bubble.bot .cursor { background:var(--primary); }
+/* search reference rows (ticket 03): sentence-case label, ≥44px rows */
+.chatRefs .chatRefsLabel { text-transform:none; letter-spacing:0; font-size:var(--fs-u); color:var(--faint); }
+.chatRefTitle { font-size:var(--fs-m); font-weight:600; color:var(--text); }
+.chatRefUrl { font-size:var(--fs-u); }
+/* composer: glass card; send = unique CTA gradient, stop = red, searching = dim */
+#chatInputRow { margin-top:auto; padding:10px 12px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card); }
+#chatInput { background:var(--surface2); border:1px solid var(--line); border-radius:var(--r-btn); padding:10px 12px; font-size:var(--fs-b); }
+#chatInput:focus { border-color:var(--primary); outline:none; }
+#btnChatSend { min-height:44px; border-radius:var(--r-btn); background:var(--cta); color:var(--cta-ink); }
+#btnChatSend.stop { background:var(--err); color:#fff; }
+#btnChatSend.searching { background:var(--surface2); color:var(--faint); }
+#btnChatSend:active { background:var(--primary); }
+#btnChatSend.stop:active, #btnChatSend.searching:active { filter:brightness(.92); }
+#chatStats { color:var(--faint); font-size:var(--fs-u); }
+#chatToBottom { border-radius:22px; border:1px solid var(--line); background:var(--surface2); color:var(--dim); box-shadow:0 2px 8px rgba(0,0,0,.35); }
 /* ---------- reduced motion: numbers land instantly, no pulse/blink ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
@@ -1099,25 +1123,29 @@ body.light #log { color:#0b8a57; }
 
     <!-- ================= CHAT PAGE ================= -->
     <div class="page" id="pageChat">
-      <div id="chatScroll" style="flex:1; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:10px; padding:4px 0 8px;"></div>
-      <div id="chatToBottom" onclick="chatScrollToBottom()" title="回到最新" style="position:fixed; right:18px; bottom:150px; z-index:6; width:40px; height:40px; border-radius:20px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font-size:18px; line-height:38px; text-align:center; display:none; box-shadow:0 2px 8px rgba(0,0,0,.35);">↓</div>
+      <div class="ptitle" style="flex:none;">
+        <h2 data-i18n="对话">对话</h2>
+        <span class="ptitle-sub" data-i18n="本地推理">本地推理</span>
+      </div>
+      <div id="chatScroll" style="flex:1; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:10px; padding:4px 0 8px;"></div><div id="chatEmpty" style="margin:auto; text-align:center;"><span data-i18n="输入消息开始对话">输入消息开始对话</span></div>
+      <div id="chatToBottom" onclick="chatScrollToBottom()" title="回到最新" style="position:fixed; right:18px; bottom:150px; z-index:6; width:44px; height:44px; border-radius:22px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font-size:18px; line-height:38px; text-align:center; display:none; box-shadow:0 2px 8px rgba(0,0,0,.35);">↓</div>
       <div id="chatStats" class="dim-line" style="text-align:center; flex:none; min-height:16px;"></div>
       <div id="chatAttachBar" style="flex:none; display:none; gap:6px; align-items:center; flex-wrap:wrap; padding:2px 0;"></div>
-      <div id="chatInputRow" style="flex:none; display:flex; flex-direction:column; gap:6px; padding:2px 0;">
+      <div id="chatInputRow" style="flex:none; display:flex; flex-direction:column; gap:8px;">
         <div style="display:flex; gap:8px; align-items:flex-end;">
-          <textarea id="chatInput" rows="1" data-i18n-ph="说点什么…（Enter 发送）" style="flex:1; min-height:40px; max-height:168px;"></textarea>
-          <button id="btnChatSend" data-i18n="发送" style="flex:none; min-width:72px; height:40px; border:none; border-radius:10px; background:var(--primary); color:#fff; font-size:14px; font-weight:600;">发送</button>
+          <textarea id="chatInput" rows="1" data-i18n-ph="说点什么…（Enter 发送）" style="flex:1; min-height:44px; max-height:168px;"></textarea>
+          <button id="btnChatSend" data-i18n="发送" style="flex:none; min-width:72px; min-height:44px; border:none; border-radius:12px; font-size:14px; font-weight:600;">发送</button>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <button id="btnChatAttach" title="附件 / 会话" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:16px; display:none;">📎</button>
-          <button id="btnWs" title="联网搜索" data-i18n-t="联网搜索" onclick="wsToggle()" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); display:flex; align-items:center; justify-content:center;"><svg class="ic" viewBox="0 0 24 24" style="width:18px; height:18px;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
-          <button id="btnNewChat" title="新对话（历史保留，不进新上下文）" onclick="window.chatSegNew&&window.chatSegNew()" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:17px;">➕</button>
-          <button id="btnKb" title="本地知识库" onclick="kbToggle()" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); display:flex; align-items:center; justify-content:center; font-size:17px;">📚</button>
-          <button id="btnVoiceAsr" title="按住说话（本地 ASR）" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:17px;">🎤</button>
-          <button id="btnVoiceTts" title="朗读上一条回复（本地 TTS）" onclick="chatTtsToggle()" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:17px;">🔊</button>
-                    <button id="btnChatTools" title="工具档：开启后 Chat 可调用手机工具（MCP）" style="flex:none; width:40px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:16px; display:flex; align-items:center; justify-content:center;">🛠</button>
-          <button id="btnThink" data-i18n-t="思考" title="切换深度思考" style="flex:none; min-width:52px; height:40px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:13px; font-weight:600;">思考</button>
-          <button id="btnThinkEnd" data-i18n-t="结束思考" style="flex:none; min-width:64px; height:40px; margin-left:auto; border:none; border-radius:10px; background:var(--warn); color:#0e1116; font-size:13px; font-weight:600; display:none;">结束思考</button>
+          <button id="btnChatAttach" title="附件 / 会话" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:16px; display:none;">📎</button>
+          <button id="btnWs" title="联网搜索" data-i18n-t="联网搜索" onclick="wsToggle()" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); display:flex; align-items:center; justify-content:center;"><svg class="ic" viewBox="0 0 24 24" style="width:18px; height:18px;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+          <button id="btnNewChat" title="新对话（历史保留，不进新上下文）" onclick="window.chatSegNew&&window.chatSegNew()" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:17px;">➕</button>
+          <button id="btnKb" title="本地知识库" onclick="kbToggle()" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); display:flex; align-items:center; justify-content:center; font-size:17px;">📚</button>
+          <button id="btnVoiceAsr" title="按住说话（本地 ASR）" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:17px;">🎤</button>
+          <button id="btnVoiceTts" title="朗读上一条回复（本地 TTS）" onclick="chatTtsToggle()" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:17px;">🔊</button>
+                    <button id="btnChatTools" title="工具档：开启后 Chat 可调用手机工具（MCP）" style="flex:none; width:44px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:16px; display:flex; align-items:center; justify-content:center;">🛠</button>
+          <button id="btnThink" data-i18n-t="思考" title="切换深度思考" style="flex:none; min-width:52px; height:44px; border:none; border-radius:10px; background:var(--surface2); color:var(--dim); font-size:13px; font-weight:600;">思考</button>
+          <button id="btnThinkEnd" data-i18n-t="结束思考" style="flex:none; min-width:64px; height:44px; margin-left:auto; border:none; border-radius:10px; background:var(--warn); color:#0e1116; font-size:13px; font-weight:600; display:none;">结束思考</button>
         </div>
       </div>
     </div>

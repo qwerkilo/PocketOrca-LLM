@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+// tools/chat-shot.mjs — real Chat-page screenshot + visual-hierarchy evidence.
+//
+// Loads the REAL assets (index.html + app.js) via tools/harness.mjs, drives the
+// Chat page into a realistic conversation (user bubble, bot bubble with think +
+// refs from ticket 03, composer), and renders phone/desktop × dark/light.
+// Then post-processes with PIL into desaturate / 6px blur / color-block
+// evidence (ADR-0007, memory #507) per viewport+theme.
+//
+// Usage: SHOT_DIR=/tmp/opencode/chat-shots node tools/chat-shot.mjs
+// Depends on tools/harness.mjs (playwright-core) + PIL (Pillow).
+import { launch } from "./harness.mjs";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const dir = process.env.SHOT_DIR || "/tmp/opencode/chat-shots";
+await mkdir(dir, { recursive: true });
+for (const f of await readdir(dir)) if (f.endsWith(".png")) await rm(join(dir, f));
+
+const { page, browser, srv } = await launch();
+
+// realistic conversation on the Chat page
+await page.evaluate(() => {
+  gotoPage("pageChat");
+  const T = (typeof window.T === "function") ? window.T : (x) => x;
+  window.chatAddBubble("user", "什么是 NPU？它和 GPU 有什么区别？");
+  const ui = window.chatStreamBubble();
+  ui.think.style.display = "block";
+  ui.think.classList.add("open");
+  ui.think.textContent = "思考中… 128 字";
+  ui.body.textContent =
+    "NPU（Neural Processing Unit）是专为神经网络计算设计的处理器，" +
+    "负责低功耗高吞吐的矩阵运算。它在手机上的角色是分担 CPU/GPU 的推理负载，" +
+    "让本地大模型以更低功耗运行。";
+  ui.cur.style.display = "none";
+  const refs = document.createElement("div");
+  refs.className = "chatRefs";
+  refs.innerHTML =
+    '<div class="chatRefsLabel">' + T("参考文献") + "</div>" +
+    '<div class="chatRefRow"><span class="chatRefNum">1</span><span class="chatRefBody">' +
+    '<span class="chatRefTitle">NPU 架构总览</span><span class="chatRefUrl">example.com/npu-overview</span>' +
+    "</span></div>" +
+    '<div class="chatRefRow"><span class="chatRefNum">2</span><span class="chatRefBody">' +
+    '<span class="chatRefTitle">NPU vs GPU 对比</span><span class="chatRefUrl">example.com/npu-vs-gpu</span>' +
+    "</span></div>";
+  ui.bubble.appendChild(refs);
+});
+await page.waitForTimeout(400);
+
+const combos = [
+  { name: "phone-dark", w: 412, h: 915, theme: "dark" },
+  { name: "phone-light", w: 412, h: 915, theme: "light" },
+  { name: "desktop-dark", w: 1280, h: 900, theme: "dark" },
+  { name: "desktop-light", w: 1280, h: 900, theme: "light" },
+];
+
+for (const c of combos) {
+  await page.setViewportSize({ width: c.w, height: c.h });
+  await page.evaluate((t) => { document.body.classList.toggle("light", t === "light"); }, c.theme);
+  await page.waitForTimeout(120);
+  const shot = join(dir, `chat-${c.name}.png`);
+  await page.screenshot({ path: shot, fullPage: false });
+  console.log("shot", shot);
+}
+
+// empty state (no messages): the #chatEmpty hint, added in ticket 09
+await page.setViewportSize({ width: 412, height: 915 });
+await page.evaluate(() => {
+  document.body.classList.remove("light");
+  const s = document.getElementById("chatScroll");
+  while (s && s.firstChild) s.removeChild(s.firstChild);
+  const e = document.createElement("div");
+  e.id = "chatEmpty";
+  e.innerHTML = '<span data-i18n="输入消息开始对话">输入消息开始对话</span>';
+  e.style.margin = "auto";
+  e.style.textAlign = "center";
+  s.appendChild(e);
+});
+await page.waitForTimeout(120);
+await page.screenshot({ path: join(dir, "chat-empty-phone-dark.png") });
+console.log("shot chat-empty-phone-dark.png");
+
+await browser.close();
+await srv.close();
+
+// ---- PIL evidence pass ----
+const py = `
+from PIL import Image, ImageFilter, ImageEnhance, ImageOps
+import os, re
+d = ${JSON.stringify(dir)}
+pat = re.compile(r"^chat-(?:phone|desktop)-(?:dark|light)\\.png$")
+for f in sorted(x for x in os.listdir(d) if pat.match(x)):
+    p = os.path.join(d, f)
+    im = Image.open(p).convert("RGB")
+    base = os.path.splitext(f)[0]
+    ImageEnhance.Color(im).enhance(0).save(os.path.join(d, base + "-desat.png"))
+    im.filter(ImageFilter.GaussianBlur(6)).save(os.path.join(d, base + "-blur.png"))
+    ImageOps.posterize(im, 5).save(os.path.join(d, base + "-block.png"))
+    print("evidence", base)
+`;
+const pyf = "/tmp/opencode/chat-evidence.py";
+await (await import("node:fs/promises")).writeFile(pyf, py);
+try {
+  execFileSync("python3", [pyf], { stdio: "inherit" });
+} catch (e) {
+  console.error("PIL evidence pass failed (is Pillow installed?):", e.message);
+}
+console.log("DONE");

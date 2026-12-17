@@ -46,6 +46,8 @@ async function main() {
   // ===== 4) full flow: refs rendered under the answer bubble =====
   console.log("\n[4] full flow render");
   await page.evaluate(() => { gotoPage("pageChat"); }); // show the chat page (rows must be visible to click)
+  const emptyBefore = await page.evaluate(() => !!document.getElementById("chatEmpty"));
+  ok(emptyBefore, "empty-state hint present before first message");
   await page.evaluate((b) => {
     window.__hrefBefore = location.href;
     window._wsPending = "ws1_1";
@@ -54,6 +56,8 @@ async function main() {
     window.onWsResult({ reqId: "ws1_1", ok: true, block: b });
     window.onChatDone("200", "{}");
   }, BLOCK_LF);
+  const emptyAfter = await page.evaluate(() => !!document.getElementById("chatEmpty"));
+  ok(!emptyAfter, "empty-state hint removed after first message");
   const rows = await page.locator(".chatRefRow").count();
   eq(rows, 3, "3 rows rendered");
   const firstTitle = await page.locator(".chatRefTitle").first().textContent();
