@@ -707,6 +707,57 @@ body.light #log { color:#0b8a57; }
 #btnChatSend.stop:active, #btnChatSend.searching:active { filter:brightness(.92); }
 #chatStats { color:var(--faint); font-size:var(--fs-u); }
 #chatToBottom { border-radius:22px; border:1px solid var(--line); background:var(--surface2); color:var(--dim); box-shadow:0 2px 8px rgba(0,0,0,.35); }
+/* ---------- Settings / Search / CLI pages (ticket 10): glass system ---------- */
+#pageSettings, #pageSearch, #pageCli { gap:10px; padding-bottom:8px; }
+#pageSettings .ptitle, #pageSearch .ptitle, #pageCli .ptitle { margin-bottom:2px; }
+/* segmented + selects + text/number inputs: ≥44px hit target */
+#pageCli .seg, #pageSettings .seg, #pageSearch .seg { min-height:44px; }
+#pageCli .seg button, #pageSettings .seg button, #pageSearch .seg button { min-height:38px; font-size:var(--fs-b); }
+#pageSettings select, #pageSearch select, #pageCli select { min-height:44px; }
+#pageSettings input, #pageSearch input, #pageCli input { min-height:44px; }
+#pageCli textarea, #pageSettings textarea, #pageSearch textarea { min-height:56px; padding:10px 12px; font-size:var(--fs-b); border-radius:var(--r-btn); }
+.chip { min-height:44px; padding:8px 14px; }
+/* CLI: sampling drawer stacks label above control so steppers never squeeze or clip */
+#paramsCli { display:flex; flex-direction:column; gap:0; padding:2px 0; }
+#paramsCli .prow, #engDrawer .prow { flex-direction:column; align-items:stretch; gap:8px; padding:10px 2px; }
+#paramsCli .prow .plabel, #engDrawer .prow .plabel { font-size:var(--fs-b); }
+#paramsCli .step-input { width:100%; max-width:none; }
+#paramsCli .step-input button { width:48px; height:44px; font-size:16px; }
+#paramsCli .step-input input { flex:1; min-width:0; text-align:center; height:44px; }
+/* Search: engine drawer aligns description with the list; speed test = full-width control */
+#engDrawer { gap:2px; }
+#btnSpeedTest { min-height:44px; width:100%; margin-top:8px; background:var(--surface2); border:1px solid var(--line); border-radius:var(--r-btn); color:var(--text); font-size:var(--fs-b); font-weight:600; }
+#speedResults { font-size:var(--fs-m) !important; color:var(--dim) !important; word-break:break-word; }
+/* CLI engine log: plain text on a dark surface, high-contrast ink, both themes */
+#logwrap { background:#0a0d12; border-color:rgba(147,163,184,.20); }
+/* the log stays on a dark surface in BOTH themes (engine ink is always light) */
+body.light #logwrap { background:#0a0d12; }
+#log { color:#d9e3de; }
+body.light #log { color:#d9e3de; }
+#logToolbar #btnClear, #logToolbar #btnExport { min-height:40px; padding:7px 14px; font-size:var(--fs-b); border-radius:var(--r-btn); }
+#engLogFold > summary { min-height:44px; display:flex; align-items:center; gap:8px; list-style:none; font-weight:600; color:var(--text); font-size:var(--fs-m); }
+#engLogFold > summary::-webkit-details-marker { display:none; }
+/* ---------- Settings / Search two columns at ≥900 (wide: left rail + 760 center) ---------- */
+@media (min-width:900px) {
+  #pageSettings.active, #pageSearch.active {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:12px; max-width:1040px;
+  }
+  #pageSettings.active > .card, #pageSearch.active > .card { max-width:none; }
+  #pageSettings.active > .ptitle, #pageSearch.active > .ptitle { grid-column:1 / -1; }
+  #pageSettings.active > button, #pageSearch.active > button { grid-column:1 / -1; }
+}
+/* ---------- Server page: wide in-place log panel (horizon "日志 ›" expands right) ---------- */
+#logPanel { display:none; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card); overflow:hidden; }
+#logPanel .lp-head { display:flex; align-items:center; gap:8px; padding:10px 12px; font-size:var(--fs-m); font-weight:600; color:var(--dim); border-bottom:1px solid var(--line); }
+#logPanel .lp-body { min-height:0; overflow-y:auto; padding:10px 12px; font-family:var(--mono); font-size:11px; line-height:1.5; white-space:pre-wrap; word-break:break-all; color:#d9e3de; user-select:text; background:#0a0d12; }
+#logPanel .lp-close { margin-left:auto; background:none; border:none; color:var(--faint); font-size:15px; cursor:pointer; padding:4px 8px; min-height:32px; }
+@media (min-width:900px) {
+  #pageServer.log-open.active { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; align-items:start; max-width:1120px; }
+  #pageServer.log-open.active > .ptitle, #pageServer.log-open.active > .card, #pageServer.log-open.active > button { grid-column:1; }
+  #logPanel { grid-column:2; grid-row:1 / -1; position:sticky; top:12px; max-height:82vh; }
+  #pageServer.log-open.active #logPanel { display:flex; flex-direction:column; }
+}
 /* ---------- reduced motion: numbers land instantly, no pulse/blink ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
@@ -870,6 +921,11 @@ body.light #log { color:#0b8a57; }
         <span class="h-more"><span data-i18n="日志">日志</span> ›</span>
       </button>
 
+      <div id="logPanel">
+        <div class="lp-head"><span data-i18n="引擎日志">引擎日志</span><span id="logPanelCount" class="dim-inline"></span><button id="logPanelClose" class="lp-close" title="关闭">✕</button></div>
+        <div class="lp-body" id="logPanelBody"></div>
+      </div>
+
 
       <div class="card" id="endpointCard">
         <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span data-i18n="服务端点">服务端点</span></div>
@@ -1031,6 +1087,10 @@ body.light #log { color:#0b8a57; }
 
     <!-- ================= CLI PAGE ================= -->
     <div class="page" id="pageCli">
+      <div class="ptitle">
+        <h2 data-i18n="命令行">命令行</h2>
+        <span class="ptitle-sub" data-i18n="API 与引擎日志">API 与引擎日志</span>
+      </div>
       <div class="card" id="cliStatus">
         <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><span data-i18n="CLI / API 测试">CLI / API 测试</span></div>
         <div class="seg" id="cliModeSeg" style="margin-bottom:10px;">
@@ -1153,6 +1213,11 @@ body.light #log { color:#0b8a57; }
     <!-- ================= SETTINGS PAGE ================= -->
     <div class="page" id="pageSettings">
 
+      <div class="ptitle">
+        <h2 data-i18n="设置">设置</h2>
+        <span class="ptitle-sub" data-i18n="系统与账号">系统与账号</span>
+      </div>
+
       <div class="card">
         <div class="card-title" data-i18n-t="使用说明"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>使用说明</div>
         <div class="srow" style="flex-direction:column; align-items:stretch; gap:4px;">
@@ -1217,6 +1282,10 @@ body.light #log { color:#0b8a57; }
     <!-- ================= SEARCH PAGE (vc122: replaces the logs page;
          the engine log lives in a service-page fold below, same element ids) ================= -->
     <div class="page" id="pageSearch">
+      <div class="ptitle">
+        <h2 data-i18n="搜索">搜索</h2>
+        <span class="ptitle-sub" data-i18n="联网搜索与引擎">联网搜索与引擎</span>
+      </div>
       <div class="card">
         <div class="card-title" data-i18n-t="搜索服务"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>搜索服务</div>
         <div class="prow" id="wsStateRow"><div class="plabel"><div data-i18n="状态">状态</div></div><b id="wsState2">off</b></div>
