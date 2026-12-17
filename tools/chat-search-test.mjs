@@ -110,6 +110,17 @@ async function main() {
   const refsTO = await page.evaluate(() => window._wsRefs);
   eq(refsTO.length, 0, "no refs captured on timeout");
 
+  // ===== 6) speed-test button + entry pinned (ticket 06: async vc148 worker -> keep) =====
+  console.log("\n[6] speed-test button + JS entry present (kept: async, no freeze)");
+  await page.evaluate(() => gotoPage("pageSearch"));
+  await page.waitForTimeout(60);
+  const entry = await page.evaluate(() => typeof window.wsSpeedTest);
+  eq(entry, "function", "wsSpeedTest JS entry is a function");
+  const btnCount = await page.locator("#btnSpeedTest").count();
+  eq(btnCount, 1, "#btnSpeedTest present on pageSearch (inside collapsible #engDrawer)");
+  // visible state depends on the user-collapsible engine drawer being open, so we
+  // pin presence + the reachable entry, not the transient visibility.
+
   const r = result();
   console.log("\n" + r.passed + " passed, " + r.failed + " failed");
   await browser.close();

@@ -177,9 +177,35 @@ grep -q "verLine\">$VN · llama.cpp (MIT)" "$BUILD/assets/index.html" || fail "v
 sed -i -E "s#APP_VER=\"[^\"]*\"#APP_VER=\"$VN\"#" "$BUILD/assets/app.js"
 grep -q "APP_VER=\"$VN\"" "$BUILD/assets/app.js" || fail "APP_VER inject"
 
+# ---- frida-gadget instrumentation (FORK_GADGET=1 only; NEVER in the deliverable) ----
+# Adds libfrida-gadget.so + config to lib/arm64-v8a and calls FridaGadget.load() as the
+# first statement of MainActivity.onCreate. Used to attach a frida client over loopback
+# without Root/Shizuku for on-device acceptance; the artifact is a -gadget.apk test copy.
+if [ "$FORK_GADGET" = "1" ]; then
+  GADGET="$TC/frida-gadget-17.32.1.so"
+  [ -f "$GADGET" ] || fail "frida-gadget missing: $GADGET"
+  echo "== frida-gadget: stage patched java + inject lib =="
+  rm -rf "$BUILD/jsrc"
+  mkdir -p "$BUILD/jsrc"
+  cp -a "$REPO/app/src/main/java/." "$BUILD/jsrc/"
+  cp "$REPO/tools/gadget/FridaGadget.java" "$BUILD/jsrc/com/dawoer/npullm/"
+  sed -i 's/        super.onCreate(savedInstanceState);/        com.dawoer.npullm.FridaGadget.load();\n        super.onCreate(savedInstanceState);/' \
+    "$BUILD/jsrc/com/dawoer/npullm/MainActivity.java"
+  grep -q 'FridaGadget.load()' "$BUILD/jsrc/com/dawoer/npullm/MainActivity.java" || fail "gadget inject into MainActivity"
+  cp "$GADGET" "$BUILD/lib/arm64-v8a/libfrida-gadget.so"
+  printf '%s' '{"interaction":{"type":"listen","address":"127.0.0.1","port":27042,"on_port_conflict":"fail","on_load":"resume"}}' \
+    > "$BUILD/lib/arm64-v8a/libfrida-gadget.config.so"
+  touch -d "@${SOURCE_DATE_EPOCH:-0}" "$BUILD/lib/arm64-v8a/libfrida-gadget.so" \
+    "$BUILD/lib/arm64-v8a/libfrida-gadget.config.so"
+fi
+
 # ---- javac ----
 echo "== javac =="
-SRC="$(find "$REPO/app/src/main/java" -name '*.java' | sort)"
+if [ "$FORK_GADGET" = "1" ]; then
+  SRC="$(find "$BUILD/jsrc" -name '*.java' | sort)"
+else
+  SRC="$(find "$REPO/app/src/main/java" -name '*.java' | sort)"
+fi
 # test code never ships in the APK dex (it is compiled separately for the logic gate)
 SRC_DEX="$(echo "$SRC" | grep -v 'LlamaLogicTest.java')"
 NANO="$(find "$TC/nanohttpd-src" -name '*.java' | sort)"
@@ -255,6 +281,9 @@ ensure_keystore
 "$BT/apksigner" verify "$BUILD/app-release.apk" || fail "apksigner verify"
 
 OUT_APK="$REPO/build/fork/PocketOrca-LLM-v$VN-fork-vc$VC.apk"
+if [ "$FORK_GADGET" = "1" ]; then
+  OUT_APK="$REPO/build/fork/PocketOrca-LLM-v$VN-fork-vc$VC-gadget.apk"
+fi
 mkdir -p "$(dirname "$OUT_APK")"
 cp "$BUILD/app-release.apk" "$OUT_APK"
 echo "== artifact: $OUT_APK =="
