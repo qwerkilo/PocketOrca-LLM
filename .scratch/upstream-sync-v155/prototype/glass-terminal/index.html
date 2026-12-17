@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-Hant" data-variant="a" data-theme="dark" data-page="server" data-state="running" data-width="phone">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>玻璃终端 · 原型评审（ticket 07）</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: var(--bg); color: var(--text);
+  overflow: hidden;
+}
+/* ---------- control bar ---------- */
+.ctrl {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 8px 12px;
+  background: #0a0c0f; border-bottom: 1px solid rgba(214,222,232,.06);
+  font-size: 12px; color: #8b94a0;
+}
+.ctrl .grp { display: flex; gap: 3px; align-items: center; }
+.ctrl .lbl { color: #5b6470; margin-left: 10px; font-size: 11px; }
+.ctrl button {
+  font: inherit; color: #c3cad3; background: #16191e; border: 1px solid rgba(214,222,232,.10);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer; min-height: 26px;
+}
+.ctrl button.on { background: #34d399; border-color: #34d399; color: #0b0d10; font-weight: 600; }
+/* ---------- shell ---------- */
+.shell { display: flex; height: 100%; padding-top: 46px; }
+/* ---------- narrow / wide ---------- */
+body[data-width="phone"] .rail { display: none; }
+body[data-width="desktop"] .rail { display: flex; }
+body[data-width="phone"] .tabbar { display: flex; }
+body[data-width="desktop"] .tabbar { display: none; }
+body[data-width="phone"] .content { padding-bottom: 104px; }
+.content {
+  flex: 1; min-width: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: var(--gap, 16px);
+  padding: var(--pad, 20px);
+  max-width: var(--maxw, none);
+}
+body[data-width="desktop"] .content { margin: 0 auto; }
+
+/* ============================================================
+   COMMON (all variants): header, status, cards, controls
+   Neutral graphite ramp, three text roles, one green accent.
+   ============================================================ */
+.phead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.ptitle { font-size: var(--display, 34px); font-weight: 600; letter-spacing: -.01em; line-height: 1.08; }
+.status { display: flex; align-items: center; gap: 8px; flex: none; padding-bottom: 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 16%, transparent); }
+.dot.err { background: var(--err); box-shadow: 0 0 0 3px color-mix(in srgb, var(--err) 16%, transparent); }
+.dot.warn { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 16%, transparent); }
+.pill {
+  font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--dim); background: transparent; white-space: nowrap;
+}
+.pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.pill.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card, 14px);
+  padding: var(--cardpad, 20px);
+}
+.card-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 14px; }
+.ic { width: 16px; height: 16px; stroke: var(--dim); fill: none; stroke-width: 1.5; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; }
+.row + .row { border-top: 1px solid var(--border-soft); }
+.k { font-size: 13px; color: var(--dim); }
+.v { font-size: 14px; font-weight: 600; text-align: right; color: var(--text); }
+.mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 18px; border-radius: var(--r-btn, 10px);
+  font-size: 14px; font-weight: 600; border: 1px solid var(--border); background: var(--surface2);
+  color: var(--text); cursor: pointer; width: 100%;
+}
+.btn.primary {
+  background: var(--cta);
+  border: 1px solid transparent; color: #08130d;
+}
+.btn.ghost { background: transparent; border-color: var(--border); }
+.btn.danger { background: color-mix(in srgb, var(--err) 10%, transparent); border-color: color-mix(in srgb, var(--err) 32%, transparent); color: var(--err); }
+.seg { display: flex; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--r-btn, 10px); padding: 3px; gap: 3px; }
+.seg button { flex: 1; min-height: 40px; border: none; background: transparent; color: var(--dim); font-size: 13px; font-weight: 600; border-radius: 7px; cursor: pointer; }
+.seg button.active { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.switchrow { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 6px 0; }
+.switchrow .st { font-size: 14px; }
+.switch { position: relative; width: 46px; height: 26px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.knob { position: absolute; inset: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 999px; transition: background .18s, border-color .18s; }
+.knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--faint); transition: transform .18s, background .18s; }
+.switch input:checked + .knob { background: var(--ok); border-color: var(--ok); }
+.switch input:checked + .knob::after { transform: translateX(20px); background: #08130d; }
+.field { width: 100%; min-height: 44px; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 14px; padding: 10px 12px; }
+.horizon { position: relative; height: 24px; margin-top: auto; border-top: 1px solid var(--border-soft); display: flex; align-items: center; gap: 6px; }
+.horizon .hdot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.horizon .hdot.ok { background: var(--ok); }
+.horizon .hname { font-size: 11px; color: var(--faint); margin-right: 8px; }
+
+/* ---------- rail (wide) ---------- */
+.rail {
+  flex: none; width: 64px; flex-direction: column; align-items: center; gap: 6px;
+  padding: 14px 0; background: var(--surface); border-right: 1px solid var(--border-soft);
+}
+.rail .ric { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--faint); }
+.rail .ric.on { background: var(--surface2); color: var(--ok); border: 1px solid var(--border); }
+.rail .ric svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+
+/* ---------- tabbar (phone) ---------- */
+.tabbar {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+  display: flex; gap: 4px; padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface); border-top: 1px solid var(--border-soft);
+}
+.tabbar .tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--dim); background: transparent; border: none; }
+.tabbar .tab.on { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.tabbar .tab svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+
+/* ---------- chat bits ---------- */
+.bubble { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card, 14px); padding: var(--cardpad, 20px); }
+.bubble.user { background: var(--surface2); border-color: var(--border-soft); }
+.bubble .who { font-size: 11px; color: var(--faint); margin-bottom: 6px; }
+.bubble .txt { font-size: 15px; line-height: 1.6; }
+.refs { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.refs .rhead { font-size: 11px; color: var(--faint); margin-bottom: 6px; }
+.ref { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px; border-radius: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+.ref:hover { background: var(--surface2); }
+.ref .rn { flex: none; color: var(--faint); font-size: 12px; }
+.ref .rurl { color: var(--faint); font-size: 12px; margin-left: auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.think { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--border-soft); font-size: 12.5px; color: var(--dim); }
+.composer { display: flex; gap: 8px; align-items: flex-end; }
+.composer textarea { flex: 1; resize: none; min-height: 46px; max-height: 120px; }
+
+/* ============================================================
+   VARIANT A — 仪表舱（instruments, figures set beautifully）
+   ============================================================ */
+body[data-variant="a"] {
+  --bg: #0b0d10; --surface: #12151a; --surface2: #171b21;
+  --border: rgba(214,222,232,.08); --border-soft: rgba(214,222,232,.05);
+  --text: #e7ebf0; --dim: #9aa3b0; --faint: #606a76;
+  --ok: #34d399; --warn: #fbbf24; --err: #f87171;
+  --r-card: 14px; --r-btn: 10px; --gap: 16px; --pad: 20px; --maxw: none;
+  --display: 36px; --cardpad: 20px;
+  --cta: linear-gradient(180deg, #3fd39b, #22b478);
+}
+body[data-variant="a"] .hud {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  padding: 20px;
+}
+body[data-variant="a"] .cell { display: flex; flex-direction: column; gap: 4px; }
+body[data-variant="a"] .cell .num {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 30px; font-weight: 600; letter-spacing: -.01em; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+body[data-variant="a"] .cell .num.ok { color: var(--text); }
+body[data-variant="a"] .cell .lbl { font-size: 11px; color: var(--faint); }
+body[data-variant="a"] .cell .unit { font-size: 13px; color: var(--dim); margin-left: 4px; font-weight: 400; }
+body[data-variant="a"] .cmd {
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.65;
+  color: var(--dim); background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 14px 16px; white-space: pre-wrap; word-break: break-all;
+}
+body[data-variant="a"] .cmd .c1 { color: var(--faint); }
+body[data-variant="a"] .cmd .c2 { color: var(--ok); }
+body[data-variant="a"] .cmd .c3 { color: var(--ok); }
+body[data-variant="a"] .cmd .c4 { color: var(--err); }
+body[data-variant="a"] .horizon { border-top: 1px solid var(--border-soft); }
+
+/* ============================================================
+   VARIANT B — 玻璃卡片（calmer, more whitespace）
+   ============================================================ */
+body[data-variant="b"] {
+  --bg: #0e1116; --surface: #14181e; --surface2: #1a1f26;
+  --border: rgba(214,222,232,.09); --border-soft: rgba(214,222,232,.05);
+  --text: #eef1f5; --dim: #a3acb8; --faint: #6b7480;
+  --ok: #34d399; --warn: #fbbf24; --err: #fb7185;
+  --r-card: 18px; --r-btn: 12px; --gap: 24px; --pad: 28px; --maxw: 760px;
+  --display: 32px; --cardpad: 24px;
+  --cta: linear-gradient(180deg, #3fd39b, #22b478);
+}
+body[data-variant="b"] .card { box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+body[data-variant="b"] .stats { display: flex; gap: 32px; flex-wrap: wrap; }
+body[data-variant="b"] .stat { display: flex; flex-direction: column; gap: 2px; }
+body[data-variant="b"] .stat .num { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+body[data-variant="b"] .stat .lbl { font-size: 11px; color: var(--faint); }
+body[data-variant="b"] .cmd {
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.7;
+  color: var(--dim); background: var(--surface2); border: 1px solid var(--border-soft);
+  border-radius: 10px; padding: 14px 16px; white-space: pre-wrap; word-break: break-all;
+}
+body[data-variant="b"] .cmd .c1 { color: var(--faint); }
+body[data-variant="b"] .cmd .c2 { color: var(--ok); }
+body[data-variant="b"] .cmd .c3 { color: var(--ok); }
+body[data-variant="b"] .cmd .c4 { color: var(--err); }
+body[data-variant="b"] .horizon { height: 20px; border-top: 1px solid var(--border-soft); }
+
+/* ============================================================
+   VARIANT C — 终端主导（terminal window frame, mono-led）
+   ============================================================ */
+body[data-variant="c"] {
+  --bg: #0a0c0f; --surface: #101318; --surface2: #151a20;
+  --border: rgba(214,222,232,.08); --border-soft: rgba(214,222,232,.05);
+  --text: #d8dde4; --dim: #8b95a2; --faint: #4f5865;
+  --ok: #34d399; --warn: #fcd34d; --err: #fca5a5;
+  --r-card: 10px; --r-btn: 8px; --gap: 0; --pad: 0; --maxw: 780px;
+  --display: 24px; --cardpad: 16px;
+  --cta: linear-gradient(180deg, #3fd39b, #22b478);
+}
+body[data-variant="c"] .content { gap: 0; }
+body[data-variant="c"] .win {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+}
+body[data-variant="c"] .winbar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; background: var(--surface2); border-bottom: 1px solid var(--border-soft); }
+body[data-variant="c"] .winbar .t { width: 10px; height: 10px; border-radius: 50%; }
+body[data-variant="c"] .winbar .t1 { background: #f87171; } .winbar .t2 { background: #fbbf24; } .winbar .t3 { background: #34d399; }
+body[data-variant="c"] .winbar .tt { margin-left: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--faint); }
+body[data-variant="c"] .winbody { padding: var(--cardpad); }
+body[data-variant="c"] .ptitle { font-family: ui-monospace, Menlo, monospace; font-size: 24px; font-weight: 600; }
+body[data-variant="c"] .card { background: transparent; border: none; padding: 0; }
+body[data-variant="c"] .card + .card { border-top: 1px solid var(--border-soft); margin-top: 16px; padding-top: 16px; border-radius: 0; }
+body[data-variant="c"] .card-title { font-family: ui-monospace, Menlo, monospace; color: var(--faint); font-size: 12px; margin-bottom: 10px; }
+body[data-variant="c"] .statrow { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 24px; }
+body[data-variant="c"] .statrow .s { display: flex; justify-content: space-between; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+body[data-variant="c"] .statrow .s .sk { color: var(--faint); }
+body[data-variant="c"] .statrow .s .sv { color: var(--text); font-variant-numeric: tabular-nums; }
+body[data-variant="c"] .cmd { font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.7; color: var(--text); white-space: pre-wrap; word-break: break-all; }
+body[data-variant="c"] .cmd .c1 { color: var(--faint); }
+body[data-variant="c"] .cmd .c2 { color: var(--ok); }
+body[data-variant="c"] .cmd .c3 { color: var(--ok); }
+body[data-variant="c"] .cmd .c4 { color: var(--err); }
+body[data-variant="c"] .horizon { height: 22px; border-top: 1px solid var(--border); background: var(--surface); padding: 0 14px; }
+body[data-variant="c"] .content { padding-bottom: 40px; }
+
+/* ---------- light theme ---------- */
+body[data-theme="light"] { --bg: #f4f5f7; --surface: #ffffff; --surface2: #edeff2; --border: rgba(20,26,34,.10); --border-soft: rgba(20,26,34,.06); --text: #1a2027; --dim: #5b6470; --faint: #8b94a0; }
+body[data-variant="a"][data-theme="light"] { --bg: #f2f3f5; --surface: #ffffff; --surface2: #f4f5f7; --border: rgba(20,26,34,.10); --border-soft: rgba(20,26,34,.06); --text: #171d24; --dim: #5b6470; --faint: #8b94a0; --ok: #0f9d58; --warn: #d97706; --err: #dc2626; --cta: linear-gradient(180deg, #12a866, #0d8a52); }
+body[data-variant="b"][data-theme="light"] { --bg: #eef0f3; --surface: #ffffff; --surface2: #f0f2f5; --border: rgba(20,26,34,.10); --border-soft: rgba(20,26,34,.06); --text: #1a2027; --dim: #5b6470; --faint: #8b94a0; --ok: #0f9d58; --warn: #d97706; --err: #dc2626; }
+body[data-variant="c"][data-theme="light"] { --bg: #eef1f4; --surface: #ffffff; --surface2: #f4f6f9; --border: rgba(20,26,34,.10); --border-soft: rgba(20,26,34,.06); --text: #1a2027; --dim: #5b6470; --faint: #8b94a0; --ok: #0f9d58; --warn: #d97706; --err: #dc2626; --cta: linear-gradient(180deg, #12a866, #0d8a52); }
+
+/* error / idle state */
+body[data-state="error"] .pill { color: #f87171; border-color: color-mix(in srgb, #f87171 40%, transparent); }
+body[data-state="error"] .dot { background: #f87171; box-shadow: 0 0 0 3px color-mix(in srgb, #f87171 16%, transparent); }
+body[data-state="idle"] .pill { color: var(--dim); }
+body[data-state="idle"] .dot { background: var(--faint); box-shadow: none; }
+
+/* scrollbar */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+/* ADR-0007: respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="ctrl">
+  <span class="lbl">变体</span>
+  <div class="grp">
+    <button data-var="a" class="on">A 仪表舱</button>
+    <button data-var="b">B 玻璃卡片</button>
+    <button data-var="c">C 终端主导</button>
+  </div>
+  <span class="lbl">页</span>
+  <div class="grp">
+    <button data-page="server" class="on">Server</button>
+    <button data-page="chat">Chat</button>
+    <button data-page="rag">RAG</button>
+  </div>
+  <span class="lbl">状态</span>
+  <div class="grp">
+    <button data-state="idle">待机</button>
+    <button data-state="running" class="on">运行</button>
+    <button data-state="error">错误</button>
+  </div>
+  <span class="lbl">主题</span>
+  <div class="grp">
+    <button data-theme="dark" class="on">深</button>
+    <button data-theme="light">浅</button>
+  </div>
+  <span class="lbl">宽</span>
+  <div class="grp">
+    <button data-width="phone" class="on">360</button>
+    <button data-width="desktop">≥900</button>
+  </div>
+</div>
+
+<div class="shell">
+  <!-- rail (wide) -->
+  <nav class="rail">
+    <div class="ric on"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="7" rx="2"/><rect x="2" y="13" width="20" height="7" rx="2"/></svg></div>
+    <div class="ric"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+    <div class="ric"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
+    <div class="ric"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
+    <div class="ric"><svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
+    <div class="ric"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 7.2H22l-6 4.4 2.3 7.2-6.3-4.6-6.3 4.6L8 13.6l-6-4.4h7.6z"/></svg></div>
+    <div class="ric"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-9 8.4 8.5 8.5 0 0 1-3.2-.6L3 21l1.7-5.8A8.38 8.38 0 0 1 4 11.5a8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg></div>
+  </nav>
+
+  <main class="content" id="content"></main>
+</div>
+
+<!-- tabbar (phone) -->
+<nav class="tabbar">
+  <button class="tab on"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="7" rx="2"/><rect x="2" y="13" width="20" height="7" rx="2"/></svg>Server</button>
+  <button class="tab"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat</button>
+  <button class="tab"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>Search</button>
+  <button class="tab"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>CLI</button>
+  <button class="tab"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 7.2H22l-6 4.4 2.3 7.2-6.3-4.6-6.3 4.6L8 13.6l-6-4.4h7.6z"/></svg>More</button>
+</nav>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const TITLES = { server: "Server", chat: "Chat", rag: "RAG" };
+const STATES = {
+  idle: { pill: "未运行", dot: "" },
+  running: { pill: "运行中", dot: "ok" },
+  error: { pill: "错误", dot: "err" },
+};
+const TELS = {
+  idle: { freq: "--", temp: "--", load: "--", mem: "--" },
+  running: { freq: "2.21", temp: "56", load: "43", mem: "1.9" },
+  error: { freq: "0.00", temp: "88", load: "0", mem: "0.4" },
+};
+
+function cmdPreview(state) {
+  const idle = state === "idle";
+  const err = state === "error";
+  if (idle) return null;
+  const line1 = err
+    ? `<span class="c1">[错误]</span> llama-server 启动失败：未找到模型文件`
+    : `<span class="c1">[cmd]</span> llama-server --model /storage/emulated/0/llama/Spark-X2.6-4B-uncensored.i1-Q4_K_M.gguf <span class="c2">--alias Spark-X2.6-4B-uncensored.i1-Q4_K_M.gguf</span> --device HTP0 --jinja --host 127.0.0.1 --port 8080`;
+  const line2 = err
+    ? `<span class="c1">[health]</span> <span class="c4">FAIL — 服务未就绪</span>`
+    : `<span class="c1">[health]</span> <span class="c3">OK — 服务已就绪 http://0.0.0.0:8080</span>`;
+  return `${line1}\n${line2}`;
+}
+
+function render() {
+  const v = document.body.dataset.variant;
+  const p = document.body.dataset.page;
+  const st = document.body.dataset.state;
+  const tel = TELS[st];
+  const cmd = cmdPreview(st);
+  const pill = STATES[st];
+  const dot = pill.dot;
+
+  let head = `
+    <header class="phead">
+      <h1 class="ptitle">${TITLES[p]}</h1>
+      <div class="status"><span class="dot ${dot}"></span><span class="pill ${dot}">${pill.pill}</span></div>
+    </header>`;
+
+  let body = "";
+  if (p === "server") {
+    if (v === "a") {
+      body = `
+      <section class="hud">
+        <div class="cell"><span class="num ${st==="running"?"ok":""}">${tel.freq}</span><span class="lbl">NPU 频率 · GHz</span></div>
+        <div class="cell"><span class="num ${st==="running"?"ok":""}">${tel.temp}<span class="unit">°C</span></span><span class="lbl">NPU 温度</span></div>
+        <div class="cell"><span class="num ${st==="running"?"ok":""}">${tel.load}<span class="unit">%</span></span><span class="lbl">NPU 负载</span></div>
+        <div class="cell"><span class="num ${st==="running"?"ok":""}">${tel.mem}<span class="unit">GB</span></span><span class="lbl">内存占用</span></div>
+      </section>`;
+    } else if (v === "b") {
+      body = `
+      <section class="card">
+        <div class="stats">
+          <div class="stat"><span class="num ${st==="running"?"ok":""}">${tel.freq} GHz</span><span class="lbl">NPU 频率</span></div>
+          <div class="stat"><span class="num ${st==="running"?"ok":""}">${tel.temp}°C</span><span class="lbl">NPU 温度</span></div>
+          <div class="stat"><span class="num ${st==="running"?"ok":""}">${tel.load}%</span><span class="lbl">NPU 负载</span></div>
+          <div class="stat"><span class="num ${st==="running"?"ok":""}">${tel.mem}GB</span><span class="lbl">内存</span></div>
+        </div>
+      </section>`;
+    } else {
+      body = `
+      <div class="statrow">
+        <div class="s"><span class="sk">npu_freq</span><span class="sv ${st==="running"?"ok":""}">${tel.freq} GHz</span></div>
+        <div class="s"><span class="sk">npu_temp</span><span class="sv ${st==="running"?"ok":""}">${tel.temp} °C</span></div>
+        <div class="s"><span class="sk">npu_load</span><span class="sv ${st==="running"?"ok":""}">${tel.load} %</span></div>
+        <div class="s"><span class="sk">mem_used</span><span class="sv ${st==="running"?"ok":""}">${tel.mem} GB</span></div>
+      </div>`;
+    }
+  } else if (p === "chat") {
+    body = `
+      <section class="bubble user">
+        <div class="who">You</div>
+        <div class="txt">什么是 NPU？它和 GPU 有什么区别？</div>
+      </section>
+      <section class="bubble">
+        <div class="who">PocketOrca</div>
+        <div class="txt">NPU（Neural Processing Unit）是专为神经网络计算设计的处理器……</div>
+        <div class="think">思考 · 128 tokens · 3.2s</div>
+        <div class="refs">
+          <div class="rhead">参考文献 · 2 条</div>
+          <div class="ref"><span class="rn">[1]</span>NPU 架构总览<span class="rurl">example.com/a</span></div>
+          <div class="ref"><span class="rn">[2]</span>NPU vs GPU 对比<span class="rurl">example.com/b</span></div>
+        </div>
+      </section>
+      <div class="composer">
+        <textarea class="field" placeholder="输入消息…"></textarea>
+        <button class="btn primary" style="flex:none; width:56px; min-width:56px; padding:0">→</button>
+      </div>`;
+  } else if (p === "rag") {
+    body = `
+      <section class="card">
+        <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg><span>知识库</span></div>
+        <div class="row"><span class="k">文档</span><span class="v">3 篇 · 46 chunks</span></div>
+        <div class="row"><span class="k">嵌入模型</span><span class="v">nomic-embed</span></div>
+        <div class="row"><span class="k">检索 top-k</span><span class="v">5</span></div>
+        <button class="btn primary" style="margin-top:12px">导入文档</button>
+      </section>
+      <section class="card">
+        <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-9 8.4 8.5 8.5 0 0 1-3.2-.6L3 21l1.7-5.8A8.38 8.38 0 0 1 4 11.5a8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg><span>查询</span></div>
+        <textarea class="field" placeholder="基于知识库提问…" rows="2"></textarea>
+        <button class="btn" style="margin-top:10px">检索并回答</button>
+      </section>`;
+  }
+
+  const card = (title, inner) => `<section class="card"><div class="card-title">${title}</div>${inner}</section>`;
+
+  let cards = "";
+  if (p === "server") {
+    cards = card(
+      `<svg class="ic" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>模型与引擎`,
+      `<div class="row"><span class="k">模型</span><span class="v">Spark-X2.6-4B-uncensored.i1-Q4_K_M.gguf</span></div>
+       <div class="seg" style="margin:10px 0"><button class="active">NPU</button><button>GPU</button><button>CPU</button><button>MTP</button></div>
+       <div class="row"><span class="k">上下文</span><span class="v">8k</span></div>
+       <div class="row"><span class="k">温度</span><span class="v">0.6</span></div>
+       <div style="display:flex; gap:8px; margin-top:12px">
+         <button class="btn primary" style="flex:1">启动服务</button>
+         <button class="btn danger" style="flex:none; width:64px; min-width:64px; padding:0">■</button>
+       </div>`
+    );
+    if (cmd) {
+      const consoleTitle = `<svg class="ic" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>引擎日志`;
+      cards += `<section class="card"><div class="card-title">${consoleTitle}</div><div class="cmd">${cmd}</div></section>`;
+    }
+  } else if (p === "chat") {
+    cards = card(
+      `<svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>对话设置`,
+      `<div class="switchrow"><span class="st">联网搜索</span><label class="switch"><input type="checkbox" checked><span class="knob"></span></label></div>
+       <div class="switchrow"><span class="st">流式输出</span><label class="switch"><input type="checkbox" checked><span class="knob"></span></label></div>
+       <div class="row"><span class="k">停止词</span><span class="v">默认</span></div>`
+    );
+  } else if (p === "rag") {
+    cards = card(
+      `<svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>检索设置`,
+      `<div class="row"><span class="k">相似度阈值</span><span class="v">0.35</span></div>
+       <div class="row"><span class="k">服务端口</span><span class="v">8082</span></div>
+       <button class="btn ghost" style="margin-top:10px">重置索引</button>`
+    );
+  }
+
+  const horizon = v === "c"
+    ? `<div class="horizon"><span class="hname">PocketOrca</span><span class="hdot ${dot}"></span><span class="hdot"></span><span class="hdot"></span><span class="hname" style="margin-left:auto;margin-right:0">8080</span></div>`
+    : `<div class="horizon"><span class="hname">${TITLES[p]}</span><span class="hdot ${dot}"></span><span class="hdot"></span><span class="hdot"></span></div>`;
+
+  const win = v === "c"
+    ? `<div class="win"><div class="winbar"><span class="t t1"></span><span class="t t2"></span><span class="t t3"></span><span class="tt">pocketorca — ${TITLES[p]}</span></div><div class="winbody">${head}${body}${cards}</div></div>`
+    : head + body + cards;
+
+  $("#content").innerHTML = win + horizon;
+}
+
+document.querySelectorAll(".ctrl button").forEach((b) => {
+  b.addEventListener("click", () => {
+    b.parentElement.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    const [k, val] = Object.entries(b.dataset)[0];
+    const key = k === "var" ? "variant" : k;
+    document.body.dataset[key] = val;
+    render();
+  });
+});
+render();
+</script>
+</body>
+</html>
