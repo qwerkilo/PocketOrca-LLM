@@ -146,3 +146,7 @@ adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc232.apk
 ```
 
 应用内设置（服务器地址、模型配置等）会清空，需重新配置；`/sdcard/.../models` 下的模型文件不受影响。
+
+**本机（无 adb 的 appShell 设备）用 NP MCP 装机**：`np_apk_verify_dex`（须 verdict=go）→
+`np_apk_install`（confirm=true，system 后端弹系统安装框，用户点安装）→ `np_apk_launch`（confirm=true）。
+装机验收记录见 `.scratch/upstream-sync-v155/acceptance-vc232-install.md`。
