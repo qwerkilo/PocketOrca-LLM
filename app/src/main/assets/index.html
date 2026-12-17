@@ -83,7 +83,8 @@ svg.ic { width: 16px; height: 16px; stroke: currentColor; fill: none;
 #epUrl.idle { color: var(--dim); }
 #btnCopy {
   flex: none; background: var(--surface2); border: 1px solid var(--border);
-  border-radius: 8px; color: var(--dim); padding: 6px 8px; cursor: pointer;
+  border-radius: var(--r-btn); color: var(--dim); min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; cursor: pointer;
 }
 #btnCopy:active { background: #1d2532; }
 #btnCopy.done { color: var(--ok); border-color: var(--ok); }
@@ -101,7 +102,7 @@ svg.ic { width: 16px; height: 16px; stroke: currentColor; fill: none;
 #wsAddrRow { align-items: center; gap: 6px; }
 #wsAddr { flex: 1; font-size: 12px; color: var(--primary-hi); word-break: break-all; user-select: text; text-align: right; margin: 0 6px; }
 #wsAddr.idle { color: var(--dim); }
-#btnWsAddrCopy { flex: none; width: 30px; height: 26px; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid #2a3345; border-radius: 8px; color: var(--dim); }
+#btnWsAddrCopy { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--border); border-radius: var(--r-btn); color: var(--dim); }
 #btnWsAddrCopy:active { background: #1d2532; }
 #btnWsAddrCopy.done { color: var(--ok); border-color: var(--ok); }
 #btnWs.on { background: var(--primary); color: #fff; }
@@ -559,7 +560,7 @@ body.light #header h1, body.light .w-card b { color: #10151f; }
 :root {
   --bg:#0e1116; --surface:#14181e; --surface2:#1a1f26;
   --border:rgba(214,222,232,.09); --line:rgba(214,222,232,.09);
-  --text:#eef1f5; --text-hi:#eef1f5; --dim:#a3acb8; --faint:#6b7480; --muted:#6b7480;
+  --text:#eef1f5; --text-hi:#eef1f5; --dim:#a3acb8; --faint:#7e8798; --muted:#7e8798;
   --primary:#34d399; --primary-hi:#3fd39b;
   --ok:#34d399; --warn:#f5b74a; --err:#ef5a5a;
   --r-card:18px; --r-btn:12px; --r-pill:999px;
@@ -575,9 +576,9 @@ body.light #header h1, body.light .w-card b { color: #10151f; }
 body.light {
   --bg:#f2f4f8; --surface:#ffffff; --surface2:#eef1f6;
   --border:#d5dbe5; --line:#d5dbe5;
-  --text:#1a2230; --text-hi:#10151f; --dim:#5b6676; --faint:#8d97a6; --muted:#8d97a6;
-  --primary:#0b8a57; --primary-hi:#0a7a4c;
-  --ok:#0b8a57; --warn:#b97d10; --err:#d33;
+  --text:#1a2230; --text-hi:#10151f; --dim:#4a5464; --faint:#5f6976; --muted:#5f6976;
+  --primary:#0a8452; --primary-hi:#0a7a4c;
+  --ok:#0a8452; --warn:#b97d10; --err:#d33;
   --cta:linear-gradient(180deg,#2fc78c,#1ba96b); --cta-ink:#06130d;
   --ring:rgba(11,138,87,.35);
 }
