@@ -137,11 +137,12 @@ async function main() {
   const r4 = await page.evaluate(() => {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
     const note = b.querySelector(".wsNote");
-    return { has: !!note, text: note ? note.textContent : null, expected: T("联网搜索失败，未附参考文献") };
+    return { has: !!note, text: note ? note.textContent : null, expected: T("联网搜索失败，未附参考文献") + "：未启用任何搜索引擎" };
   });
   ok(r4.has, "wsNote appended to the bot bubble");
   ok(!!r4.text, "wsNote text non-empty");
   eq(r4.text, r4.expected, "wsNote carries the FAILURE note (ok:false, not just empty)");
+  ok(r4.text.includes("未启用任何搜索引擎"), "wsNote surfaces the native err (vc239: the real reason is no longer dropped)");
 
   // ===== 5) search timeout -> wsNote as well =====
   console.log("\n[5] search timeout -> wsNote");

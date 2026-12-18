@@ -150,6 +150,7 @@ public final class LlamaLogicTest {
         testVc236WsOutcomes();
         testVc237SerpQuality();
         testVc238BaiduRetry();
+        testVc239SearchNeverThrows();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -257,6 +258,34 @@ public final class LlamaLogicTest {
         java.util.List<SearchService.SearchResult> ir = SearchService.parseBaiduSerp(
                 org.jsoup.Jsoup.parse(inter), 5);
         eq(ir.size(), 0, "vc238C: 302-target interstitial -> 0 (precondition)");
+    }
+
+    static void testVc239SearchNeverThrows() throws Exception {
+        System.out.println("== vc239: one failing channel must not take the whole search down ==");
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/search/SearchService.java")), "UTF-8");
+        // A. the per-channel dispatch is wrapped (a throwing fetch is contained,
+        //    recorded as lastError, and never propagates out of search()).
+        eq(ma.contains("} catch (Throwable t) {"), true, "vc239: per-channel catch present");
+        // B. errOf translates the common transport failures to short reasons.
+        eq(SearchService.errOf(new java.net.SocketTimeoutException()), "timeout", "vc239B: timeout -> 'timeout'");
+        eq(SearchService.errOf(new java.net.UnknownHostException("x")), "dns", "vc239B: dns -> 'dns'");
+        // C. search() with a hard-failing channel (connect refused) returns a
+        //    SearchResponse — never throws — and records the reason in outcomes.
+        java.util.List<SearchService.ChannelSpec> chs = new java.util.ArrayList<SearchService.ChannelSpec>();
+        chs.add(new SearchService.ChannelSpec("bad", "searxng", "http://127.0.0.1:1"));
+        SearchService svc = new SearchService();
+        SearchService.SearchResponse r1 = svc.search(
+                new SearchService.SearchRequest("\u6d4b\u8bd5", 5, chs));
+        eq(r1 != null, true, "vc239C: search() returned (no throw)");
+        eq(r1.results.size(), 0, "vc239C: failing channel -> 0 results");
+        String reason = r1.outcomes.get("bad");
+        eq(reason != null && reason.length() > 0, true, "vc239C: reason recorded in outcomes");
+        eq("suspended: circuit breaker".equals(reason), false, "vc239C: reason is a real failure, not a skip");
+        // D. repeated calls are stable (no state corruption, breaker intact).
+        SearchService.SearchResponse r2 = svc.search(
+                new SearchService.SearchRequest("\u6d4b\u8bd5", 5, chs));
+        eq(r2 != null && r2.results.size() == 0, true, "vc239D: second call also returns cleanly");
     }
 
     static void eq(Object actual, Object expected, String name) {

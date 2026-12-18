@@ -167,22 +167,32 @@ public class SearchService {
                     continue;
                 }
                 List<SearchResult> rs;
-                if ("searxng".equals(ch.type)) {
-                    rs = fetchSearxng(ch, req.query, req.count);
-                } else if ("bing".equals(ch.type) || "bing_cn".equals(ch.type)) {
-                    rs = fetchBingHtml(ch, req.query, req.count);
-                } else if ("sogou".equals(ch.type)) {
-                    rs = fetchSogouHtml(ch, req.query, req.count);
-                } else if ("ddg".equals(ch.type)) {
-                    rs = fetchDdgHtml(ch, req.query, req.count);
-                } else if ("wikipedia".equals(ch.type)) {
-                    rs = fetchWikipediaApi(ch, req.query, req.count);
-                } else if ("baidu".equals(ch.type)) {
-                    rs = fetchBaiduHtml(ch, req.query, req.count);
-                } else if ("github".equals(ch.type)) {
-                    rs = fetchGithubApi(ch, req.query, req.count);
-                } else {
-                    rs = new ArrayList<SearchResult>(); // unknown type: skip, never throw
+                try {
+                    if ("searxng".equals(ch.type)) {
+                        rs = fetchSearxng(ch, req.query, req.count);
+                    } else if ("bing".equals(ch.type) || "bing_cn".equals(ch.type)) {
+                        rs = fetchBingHtml(ch, req.query, req.count);
+                    } else if ("sogou".equals(ch.type)) {
+                        rs = fetchSogouHtml(ch, req.query, req.count);
+                    } else if ("ddg".equals(ch.type)) {
+                        rs = fetchDdgHtml(ch, req.query, req.count);
+                    } else if ("wikipedia".equals(ch.type)) {
+                        rs = fetchWikipediaApi(ch, req.query, req.count);
+                    } else if ("baidu".equals(ch.type)) {
+                        rs = fetchBaiduHtml(ch, req.query, req.count);
+                    } else if ("github".equals(ch.type)) {
+                        rs = fetchGithubApi(ch, req.query, req.count);
+                    } else {
+                        rs = new ArrayList<SearchResult>(); // unknown type: skip, never throw
+                    }
+                } catch (Throwable t) {
+                    // vc239: one channel must never take the whole search down.
+                    // Without this, a single throwing fetch propagates out of
+                    // search() -> WsFetchWorker catches it -> ok:false -> JS
+                    // shows "联网搜索失败" and every engine's results are lost.
+                    // Fall through with a reason; other channels still merge.
+                    ch.lastError = errOf(t);
+                    rs = new ArrayList<SearchResult>();
                 }
                 if (!rs.isEmpty()) {
                     sources.add(ch.id);
