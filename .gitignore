@@ -21,3 +21,12 @@ Thumbs.db
 .vscode/
 releases/
 .codegraph/
+
+# scratch logs (fork-build/templog)
+templog/
+*.apks
+*.xapk
+
+# Frida gadget build outputs
+tools/gadget/build/
+*.agent.bundle.js
