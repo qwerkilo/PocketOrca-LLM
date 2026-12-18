@@ -207,6 +207,78 @@ async function main() {
     "minimizing keeps the reasoning, it is only hidden"
   );
 
+  // ===== 6) think-strength segmented control: request-body contract =====
+  console.log("\n[6] think-strength seg -> chat_template_kwargs carries reasoning_effort");
+  const segXhigh = await page.evaluate(() => {
+    const el = document.querySelector('#thinkSeg [data-level="xhigh"]');
+    if (!el) return null;
+    el.click();
+    return {
+      active: [...document.querySelectorAll("#thinkSeg button.active")].map((b) => b.getAttribute("data-level")),
+      level: window.thinkLevel,
+      on: window.thinkOn,
+    };
+  });
+  ok(segXhigh, "thinkSeg (6-level control) exists in the composer");
+  eq(segXhigh.active.join(","), "xhigh", "active segment moves to xhigh");
+  eq(segXhigh.level, "xhigh", "thinkLevel is xhigh after clicking the segment");
+  eq(segXhigh.on, true, "thinkOn is true for a non-off level");
+
+  await page.evaluate(() => {
+    window.chatMsgs = [{ role: "user", content: "测强度" }];
+    const inp = document.getElementById("chatInput");
+    if (inp) inp.value = "测强度";
+    window._wsOn = false;
+    chatSend();
+  });
+  await page.waitForTimeout(60);
+  const bodyXhigh = await page.evaluate(() => {
+    const c = window.__bridgeCalls.filter((x) => x[0] === "chatStart");
+    return c.length ? JSON.parse(c[c.length - 1][1][0]) : null;
+  });
+  ok(bodyXhigh, "chatStart request captured for xhigh");
+  eq(bodyXhigh.chat_template_kwargs.enable_thinking, true, "enable_thinking true for xhigh");
+  eq(bodyXhigh.chat_template_kwargs.reasoning_effort, "xhigh", "reasoning_effort xhigh inside chat_template_kwargs");
+  ok(
+    bodyXhigh.reasoning_effort === undefined,
+    "no top-level reasoning_effort (contract: it lives in chat_template_kwargs)"
+  );
+  // end the xhigh turn so chatSend is not blocked by chatStreaming for the off send
+  await page.evaluate(() => {
+    window.onChatDone("200", '{"completion_tokens":8,"total_ms":600}');
+  });
+  await page.waitForTimeout(30);
+
+  await page.evaluate(() => {
+    document.querySelector('#thinkSeg [data-level="off"]').click();
+  });
+  const segOff = await page.evaluate(() => ({
+    active: [...document.querySelectorAll("#thinkSeg button.active")].map((b) => b.getAttribute("data-level")),
+    level: window.thinkLevel,
+    on: window.thinkOn,
+  }));
+  eq(segOff.active.join(","), "off", "active segment moves to off");
+  eq(segOff.level, "off", "thinkLevel is off");
+  eq(segOff.on, false, "thinkOn is false for off");
+
+  await page.evaluate(() => {
+    window.chatMsgs = [{ role: "user", content: "关思考" }];
+    const inp = document.getElementById("chatInput");
+    if (inp) inp.value = "关思考";
+    window._wsOn = false;
+    chatSend();
+  });
+  await page.waitForTimeout(60);
+  const bodyOff = await page.evaluate(() => {
+    const c = window.__bridgeCalls.filter((x) => x[0] === "chatStart");
+    return c.length ? JSON.parse(c[c.length - 1][1][0]) : null;
+  });
+  eq(bodyOff.chat_template_kwargs.enable_thinking, false, "enable_thinking false for off");
+  ok(
+    !("reasoning_effort" in bodyOff.chat_template_kwargs),
+    "no reasoning_effort in chat_template_kwargs when off"
+  );
+
   const r = result();
   console.log("\n" + r.passed + " passed, " + r.failed + " failed");
   await browser.close();
