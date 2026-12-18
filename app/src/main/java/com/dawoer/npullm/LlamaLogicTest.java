@@ -155,6 +155,7 @@ public final class LlamaLogicTest {
         testVc242ReasoningEffort();
         testVc243EffortClamp();
         testVc244Dspark();
+        testVc245UrlScheme();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1078,6 +1079,75 @@ public final class LlamaLogicTest {
                 "q8_0", "", "", "/sdcard/Download/v4-dspark-Q8_0.gguf", "0.7");
         eq(idx(hcmd, "--spec-draft-model") > 0, false, "htp: no drafter leak into htp profile");
         eq(idx(hcmd, "--spec-draft-p-min") > 0, false, "htp: no threshold leak into htp profile");
+    }
+
+    /**
+     * ticket 02 / ADR-0009：openUrl 只放行 http(s)。
+     *
+     * 调用方是 mdRenderInto 渲染的**模型输出** Markdown 链接与搜索引擎返回的
+     * URL——两者都攻击者可控，`intent:`/`tel:`/`sms:`/`market:` 都能拉起任意
+     * 应用/发短信/打电话。sanitizeOpenUrl 是纯 JVM 函数，直接断言判定矩阵；
+     * 再读 MainActivity 源码锁「openUrl 真的调它、Intent 用的是净化后的串」。
+     */
+    static void testVc245UrlScheme() throws Exception {
+        System.out.println("== vc245: openUrl scheme whitelist (ADR-0009) ==");
+
+        // ---- 危险 scheme 一律拒绝：intent 拉起任意应用/发短信，tel/sms/market 同理 ----
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl(
+                "intent:#Intent;action=android.intent.action.SENDTO;end")), "null",
+                "vc245: intent:// deep-link rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl(
+                "intent:com.dawoer.npullm/s/a#Intent;scheme=http;end")), "null",
+                "vc245: intent: (no slashes) rejected too");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("tel:+8613800000000")), "null",
+                "vc245: tel: rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl(
+                "sms:+8613800000000?body=hi")), "null", "vc245: sms: rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl(
+                "market://details?id=com.foo")), "null", "vc245: market:// rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("file:///sdcard/a.txt")), "null",
+                "vc245: file:// rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("content://settings/system")), "null",
+                "vc245: content:// rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("ftp://example.com/a")), "null",
+                "vc245: ftp:// rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("data:text/plain,x")), "null",
+                "vc245: data: rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("javascript:alert(1)")), "null",
+                "vc245: javascript: rejected");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("HTTPS://example.com")), "null",
+                "vc245: uppercase scheme rejected (regex ^https?:// is literal)");
+
+        // ---- http(s) 原样通过：修复不得改变既有合法行为 ----
+        eq(MainActivity.Vc131.sanitizeOpenUrl("https://example.com/a?b=c#d"),
+                "https://example.com/a?b=c#d", "vc245: https:// returned as-is");
+        eq(MainActivity.Vc131.sanitizeOpenUrl("http://example.com"),
+                "http://example.com", "vc245: http:// returned as-is");
+        eq(MainActivity.Vc131.sanitizeOpenUrl(
+                "https://gitee.com/PocketOrca/pocket-orca-llm/releases"),
+                "https://gitee.com/PocketOrca/pocket-orca-llm/releases",
+                "vc245: the update release page still opens");
+
+        // ---- 空值：函数级契约同样是 null ----
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl(null)), "null", "vc245: null -> null");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("")), "null", "vc245: empty -> null");
+        eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("   ")), "null", "vc245: blank -> null");
+
+        // ---- 契约锁定：openUrl 必须真的调它，Intent 用净化后的串 ----
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/MainActivity.java")),
+                "UTF-8");
+        eq(ma.contains("static String sanitizeOpenUrl(String url)"), true,
+                "vc245: sanitizeOpenUrl declared as a pure-logic static");
+        int st = ma.indexOf("static void openUrl(final String url) {");
+        eq(st >= 0, true, "vc245: openUrl method resident");
+        String body = ma.substring(st, ma.indexOf("\n        }", st));
+        eq(body.contains("sanitizeOpenUrl(url)"), true,
+                "vc245: openUrl asks sanitizeOpenUrl for a verdict");
+        eq(body.contains("safe == null") && body.contains("return;"), true,
+                "vc245: null verdict = early exit (no navigation, no toast)");
+        eq(body.contains("Uri.parse(safe)"), true,
+                "vc245: the Intent is built from the sanitized url, not the raw one");
     }
 
     /**

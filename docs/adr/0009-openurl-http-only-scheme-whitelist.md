@@ -4,10 +4,12 @@
 
 **Status**: accepted (2026-12-18)
 
+**落地**（ticket 02）：`MainActivity.Vc131.sanitizeOpenUrl(String)` 已实现、`openUrl` 已接线（null → 不导航不 toast）；红测试先行的 `LlamaLogicTest.testVc245UrlScheme`（22 断言，双接线进 LogicGate）先红后绿，逻辑门 666→688/0。
+
 ## 理由
 
 - 这是本项目「越权/注入」类缺口里**唯一真实可利用的一处**：入口攻击者可控 + 零过滤。其它面已安全——无 `setAllowFileAccess*`（默认 false）、LLM 路径全用 `ProcessBuilder(List)` 无 `Runtime.exec(String)` 单参形式、`file://`/`content://` 访问默认关闭。
-- 修复完全离线可验证：`sanitizeOpenUrl` 是纯 JVM 函数，可挂逻辑门永久锁住（`testVcNNNUrlScheme` 红测试先行）。
+- 修复完全离线可验证：`sanitizeOpenUrl` 是纯 JVM 函数，可挂逻辑门永久锁住（`testVc245UrlScheme` 红测试先行）。
 - 改动小：一个纯函数 + 一处调用点，不改变 http(s) 行为。
 
 ## 后果

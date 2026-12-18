@@ -3747,15 +3747,33 @@ public class MainActivity extends Activity {
         /** Open URL in the system browser; toast on failure. UI thread only. */
         static void openUrl(final String url) {
             MainActivity a = instanceRef == null ? null : instanceRef.get();
-            if (a == null || url == null || url.length() == 0) return;
+            if (a == null) return;
+            // ADR-0009: only http(s) is navigated; anything else (intent:/tel:/sms:/
+            // market:/file:/content:…) is rejected before it ever reaches ACTION_VIEW.
+            String safe = sanitizeOpenUrl(url);
+            if (safe == null) return;   // no navigation, no toast
             a.runOnUiThread(() -> {
                 try {
-                    a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                    a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safe)));
                 } catch (Throwable e) {
                     android.widget.Toast.makeText(a.getApplicationContext(),
                             "Open failed", android.widget.Toast.LENGTH_SHORT).show();
                 }
             });
+        }
+
+        /**
+         * ADR-0009: openUrl scheme whitelist. Only a string that literally begins
+         * with {@code http://} or {@code https://} is kept (the {@code ^https?://}
+         * rule); everything else — null/empty, {@code intent:}, {@code tel:},
+         * {@code sms:}, {@code market:}, {@code file:}, {@code content:}, uppercase
+         * {@code HTTPS://}, anything with leading whitespace — returns null.
+         * Pure JVM (no Android imports) so the logic gate can lock the verdict.
+         */
+        static String sanitizeOpenUrl(String url) {
+            if (url == null) return null;
+            if (url.startsWith("http://") || url.startsWith("https://")) return url;
+            return null;
         }
 
         // ---- pure logic (JVM-testable, no Android imports) ------------------

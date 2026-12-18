@@ -4,11 +4,15 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 红测试先写：`sanitizeOpenUrl("intent://…") == null`、`"tel:"`/`"sms:"`/`"market://"` 均 null、`"https://…"`/`"http://…"` 原样通过（当前必红，证明缺口存在）
-- [ ] `sanitizeOpenUrl` 实现 + `openUrl` 接线（null 不导航不 toast）
-- [ ] 测试转绿并双接线进逻辑门
-- [ ] 逻辑门全绿，`chat-md-test` 的 Markdown 链接渲染（`[t](url)` 走 openUrl）不回归
-- [ ] 文档同步（ADR-0009 状态、CONTEXT.md 安全面条目）
+- [x] 红测试先写：`sanitizeOpenUrl("intent://…") == null`、`"tel:"`/`"sms:"`/`"market://"` 均 null、`"https://…"`/`"http://…"` 原样通过（当前必红，证明缺口存在）
+- [x] `sanitizeOpenUrl` 实现 + `openUrl` 接线（null 不导航不 toast）
+- [x] 测试转绿并双接线进逻辑门
+- [x] 逻辑门全绿，`chat-md-test` 的 Markdown 链接渲染（`[t](url)` 走 openUrl）不回归
+- [x] 文档同步（ADR-0009 状态、CONTEXT.md 安全面条目）
+
+## Answer
+
+红测试先行：`testVc245UrlScheme` 先写（`sanitizeOpenUrl` 尚不存在）→ `javac` 报 `cannot find symbol: method sanitizeOpenUrl(String)`（14 处调用点）证明缺口；实现 `MainActivity.Vc131.sanitizeOpenUrl`（字面前缀 `http://`/`https://`，其余含 null/空串 → null）+ `openUrl` 接线（null → 不导航不 toast）后转绿。22 断言，双接线进 LogicGate；逻辑门 666→**688/0**；`tools/logic-gate-wiring-check.py` exit 0（129 main / 54 run / MUST-WIRE 0）；`chat-md-test` 27/27、`chat-refs-test` 28/28 不回归。提交见 git log（`fix(security): ticket 02 openUrl http(s)-only whitelist (ADR-0009)`）。
 
