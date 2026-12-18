@@ -153,6 +153,7 @@ public final class LlamaLogicTest {
         testVc239SearchNeverThrows();
         testVc240CleanQuery();
         testVc242ReasoningEffort();
+        testVc243EffortClamp();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -385,8 +386,44 @@ public final class LlamaLogicTest {
                 "vc242F4: the level reaches server.start");
         String js = new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
-        eq(js.contains("value.replace(/[\\r\\n\\0]/g,\" \"),thinkLevel)"), true,
-                "vc242F5: JS sends thinkLevel as the last startServer arg");
+        eq(js.contains("value.replace(/[\\r\\n\\0]/g,\" \"),effortClamp(thinkLevel))"), true,
+                "vc242F5: JS sends the (possibly clamped) level as the last startServer arg");
+    }
+
+    /** vc243: when the model's Jinja rejects the chosen reasoning effort with an
+     *  HTTP 400 ("Unexpected reasoning effort X. Supported types are ..."), the app
+     *  learns the supported set from the error text, clamps the level to it, re-sends
+     *  the same turn once, and surfaces a "已自动映射到" hint instead of the error. */
+    static void testVc243EffortClamp() throws Exception {
+        System.out.println("== vc243: model-rejected reasoning effort -> auto-map + re-send ==");
+        String js = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
+        eq(js.contains("window._effortSafe"), true,
+                "vc243A: a module-level slot holds the learned supported set");
+        eq(js.contains("window.effortClamp=function"), true,
+                "vc243A2: effortClamp clamps to the supported set");
+        eq(js.contains("window.effortLearn=function"), true,
+                "vc243A3: effortLearn parses \"Supported types are ...\" from the error");
+        eq(js.contains("Supported types? are"), true,
+                "vc243A4: the parser targets the model's supported-types message");
+        eq(js.contains("window.thinkEffHint=function"), true,
+                "vc243A5: thinkEffHint surfaces the mapping in #thinkEffHint");
+        eq(js.contains("window._effortRetry=!1"), true,
+                "vc243A6: the retry guard is reset on a fresh user send");
+        eq(js.contains("window.onChatDone=function(e,t)"), true,
+                "vc243B: the outermost onChatDone wraps the handler to catch the 400");
+        eq(js.contains("/^4\\d\\d$/.test(String(e))"), true,
+                "vc243B2: the wrapper only intercepts 4xx statuses");
+        eq(js.contains("/reasoning effort/i.test(err)"), true,
+                "vc243B3: the wrapper only intercepts reasoning-effort errors");
+        eq(js.contains("window._wsGo()"), true,
+                "vc243B4: the wrapper re-sends the same turn via _wsGo");
+        // the clamped level sent to the server must match the set's top.
+        eq(js.contains("s[s.length-1]"), true,
+                "vc243C: an unsupported level clamps to the highest supported level");
+        // hint text is localized through T().
+        eq(js.contains("T(\"已自动映射到\")"), true,
+                "vc243D: the hint uses the localized mapping prefix");
     }
 
     static void eq(Object actual, Object expected, String name) {

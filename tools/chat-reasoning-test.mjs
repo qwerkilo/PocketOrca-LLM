@@ -279,6 +279,81 @@ async function main() {
     "no reasoning_effort in chat_template_kwargs when off"
   );
 
+  // end the off turn so chatStreaming is free for the [7] send
+  await page.evaluate(() => {
+    window.onChatDone("200", '{"completion_tokens":0,"total_ms":500}');
+  });
+  await page.waitForTimeout(30);
+
+  // ===== 7) unsupported reasoning_effort -> the model 400s, the app auto-maps and re-sends =====
+  console.log("\n[7] unsupported reasoning_effort -> auto-map and re-send (no error shown)");
+  const nBefore = await page.evaluate(
+    () => window.__bridgeCalls.filter((x) => x[0] === "chatStart").length
+  );
+  await page.evaluate(() => {
+    document.querySelector('#thinkSeg [data-level="max"]').click();
+  });
+  await page.evaluate(() => {
+    window.chatMsgs = [{ role: "user", content: "测自动映射" }];
+    const inp = document.getElementById("chatInput");
+    if (inp) inp.value = "测自动映射";
+    window._wsOn = false;
+    chatSend();
+  });
+  await page.waitForTimeout(60);
+  const bodyMax = await page.evaluate(() => {
+    const c = window.__bridgeCalls.filter((x) => x[0] === "chatStart");
+    return c.length ? JSON.parse(c[c.length - 1][1][0]) : null;
+  });
+  eq(
+    bodyMax.chat_template_kwargs.reasoning_effort,
+    "max",
+    "first attempt sends the selected level as-is"
+  );
+  await page.evaluate(() => {
+    window.onChatDone(
+      "400",
+      JSON.stringify({
+        error:
+          "Unexpected reasoning effort max. Supported types are high (default) and low.",
+      })
+    );
+  });
+  await page.waitForTimeout(60);
+  const mapped = await page.evaluate(() => {
+    const c = window.__bridgeCalls.filter((x) => x[0] === "chatStart");
+    return {
+      calls: c.length,
+      safe: window._effortSafe,
+      last: c.length ? JSON.parse(c[c.length - 1][1][0]) : null,
+      fail: /请求失败/.test(document.body.textContent || ""),
+    };
+  });
+  eq(mapped.calls - nBefore, 2, "the turn is re-sent once after the 400");
+  eq(
+    mapped.last.chat_template_kwargs.reasoning_effort,
+    "high",
+    "the re-send carries the clamped level"
+  );
+  eq(
+    JSON.stringify(mapped.safe),
+    JSON.stringify(["low", "high"]),
+    "the supported set is learned from the error text"
+  );
+  ok(!mapped.fail, "no failure text is shown to the user");
+  const hint = await page.evaluate(() => {
+    const h = document.getElementById("thinkEffHint");
+    return h ? { hidden: h.hidden, text: h.textContent } : null;
+  });
+  ok(
+    hint && !hint.hidden && hint.text.length > 0,
+    "a hint explains the auto-mapping"
+  );
+  await page.evaluate(() => {
+    window.onChatDone("200", '{"completion_tokens":8,"total_ms":600}');
+  });
+  await page.waitForTimeout(30);
+
   const r = result();
   console.log("\n" + r.passed + " passed, " + r.failed + " failed");
   await browser.close();
