@@ -359,7 +359,7 @@ public class ServerService extends Service {
                     kvSelOf(a), pmModeOf(a), false,
                     Boolean.parseBoolean(a[9]),
                     Boolean.parseBoolean(a[10]) ? KeyStoreBox.ensureLocal(app) : null,
-                    cliArgsOf(a));
+                    cliArgsOf(a), "");
         } else if (r == REBORN_ADOPTED) {
             android.util.Log.i("npullm", "[复活] 检测到孤儿 llama-server @:" + port + "，已重新接管");
         }

@@ -152,6 +152,7 @@ public final class LlamaLogicTest {
         testVc238BaiduRetry();
         testVc239SearchNeverThrows();
         testVc240CleanQuery();
+        testVc242ReasoningEffort();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -321,6 +322,71 @@ public final class LlamaLogicTest {
                 "vc240B3: frame only, nothing left -> unchanged (never gut)");
         eq(SearchService.cleanSearchQuery("你"), "你", "vc240B4: 1 char -> unchanged");
         eq(SearchService.cleanSearchQuery(null), "", "vc240B5: null -> empty");
+    }
+
+    /** vc242 (ticket 02): the server-side reasoning-effort fallback. The llama.cpp
+     *  command carries `--reasoning-effort <level>` so the server uses the chosen
+     *  level even when the request body is absent; bmoe has its own argv builder
+     *  and never gets it; an "off"/empty level adds nothing. */
+    static void testVc242ReasoningEffort() throws Exception {
+        System.out.println("== vc242: server-side --reasoning-effort fallback ==");
+        String HTP = "--no-mmap -m {MODEL} --ctx-size 8192 --ubatch-size 1024 -fa on -ngl 99 --device HTP0";
+        // A. non-off level -> the flag with the level, right after --reasoning.
+        String[] hi = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
+                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "xhigh");
+        eq(idx(hi, "--reasoning-effort") > 0, true, "vc242A: --reasoning-effort appended (xhigh)");
+        eq("xhigh".equals(hi[idx(hi, "--reasoning-effort") + 1]), true,
+                "vc242A2: the level value follows the flag");
+        eq(idx(hi, "--reasoning-effort") == idx(hi, "--reasoning") + 2, true,
+                "vc242A3: effort sits right after the --reasoning pair");
+        eq(idx(hi, "--reasoning") > 0 && "on".equals(hi[idx(hi, "--reasoning") + 1]), true,
+                "vc242A4: --reasoning on|off unchanged (regression)");
+        eq(idx(hi, "--reasoning-effort") < idx(hi, "--host"), true,
+                "vc242A5: effort lands before the fixed --host/--port tail");
+        // B. every other level passes through.
+        for (String lv : new String[]{"low", "medium", "high", "max"}) {
+            String[] c = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
+                    8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", lv);
+            eq("xhigh".equals(lv) ? true : lv.equals(c[idx(c, "--reasoning-effort") + 1]), true,
+                    "vc242B: level " + lv + " carried verbatim");
+        }
+        // C. off / empty -> nothing appended.
+        String[] off = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
+                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "off");
+        eq(idx(off, "--reasoning-effort"), -1, "vc242C: level off adds nothing");
+        String[] empty = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
+                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "");
+        eq(idx(empty, "--reasoning-effort"), -1, "vc242C2: empty level adds nothing");
+        // D. reasoning off -> the level is meaningless, so no flag (never orphan).
+        String[] roff = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
+                8080, 8192, "off", 6, false, 0, 0, null, "", "q8_0", "", "xhigh");
+        eq(idx(roff, "--reasoning-effort"), -1, "vc242D: reasoning off drops the effort flag");
+        eq(idx(roff, "--reasoning") > 0 && "off".equals(roff[idx(roff, "--reasoning") + 1]), true,
+                "vc242D2: --reasoning off survives");
+        // E. bmoe never carries it (own argv builder).
+        String bs = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/BmoeSession.java")), "UTF-8");
+        eq(bs.contains("--reasoning-effort"), false, "vc242E: bmoe argv builder has no effort flag");
+        String[] bm = BmoeSession.buildCommand("/x/bmoe.so", "--no-mmap -m {MODEL} --threads 4",
+                "/s/m.gguf", 4);
+        eq(idx(bm, "--reasoning-effort"), -1, "vc242E2: bmoe argv carries no effort flag");
+        // F. wiring: start() stores the level, buildCommand receives it.
+        String lsm = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/LlamaServerManager.java")), "UTF-8");
+        eq(lsm.contains("lastReasoningEffort = (reasoningEffort == null) ? \"\" : reasoningEffort;"), true,
+                "vc242F: start() remembers the level");
+        eq(lsm.contains("lastKvSel, lastPowerMode, lastReasoningEffort);"), true,
+                "vc242F2: buildCommand gets the level");
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/MainActivity.java")), "UTF-8");
+        eq(ma.contains("final String extraArgs, final String reasoningEffort) {"), true,
+                "vc242F3: startServer bridge accepts the level");
+        eq(ma.contains("publicOn, apiKey, extraArgs, reasoningEffort);"), true,
+                "vc242F4: the level reaches server.start");
+        String js = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
+        eq(js.contains("value.replace(/[\\r\\n\\0]/g,\" \"),thinkLevel)"), true,
+                "vc242F5: JS sends thinkLevel as the last startServer arg");
     }
 
     static void eq(Object actual, Object expected, String name) {
@@ -2268,7 +2334,7 @@ public final class LlamaLogicTest {
 
         // ② buildCommand: profile-carried -ctk/-ctv replaced in place
         String[] c15 = LlamaServerManager.buildCommand("/x/e", HTP, MODEL, "0.0.0.0", 8080,
-                8192, "off", 4, false, 0, 0, null, null, "f16", "");
+                8192, "off", 4, false, 0, 0, null, null, "f16", "", "");
         eq(idx(c15, "-ctk q8_0") == -1, true, "vc119②: sentinel absent");
         eq(idx(c15, "-ctk") > 0 && "f16".equals(c15[idx(c15, "-ctk") + 1]), true,
                 "vc119②: profile --ctk replaced with f16");
@@ -2281,7 +2347,7 @@ public final class LlamaLogicTest {
         // short-form -ctk/-ctv also replaced (profiles.json uses short form)
         String[] short1 = LlamaServerManager.buildCommand("/x/e",
                 "-m {MODEL} -ctk q8_0 -ctv q8_0", MODEL, "0.0.0.0", 8080,
-                8192, "off", 4, false, 0, 0, null, null, "q4_0", "");
+                8192, "off", 4, false, 0, 0, null, null, "q4_0", "", "");
         eq(idx(short1, "-ctk") > 0 && "q4_0".equals(short1[idx(short1, "-ctk") + 1]), true,
                 "vc119②: short -ctk replaced");
         eq(idx(short1, "-ctv") > 0 && "q4_0".equals(short1[idx(short1, "-ctv") + 1]), true,
@@ -2289,13 +2355,13 @@ public final class LlamaLogicTest {
 
         // invalid kvSel falls back to q8_0
         String[] badKv = LlamaServerManager.buildCommand("/x/e", HTP, MODEL, "0.0.0.0", 8080,
-                8192, "off", 4, false, 0, 0, null, null, "q6_K", "");
+                8192, "off", 4, false, 0, 0, null, null, "q6_K", "", "");
         eq("q8_0".equals(badKv[idx(badKv, "-ctk") + 1]), true,
                 "vc119②: invalid kvSel falls back to q8_0");
 
         // profile without -ctk (cpu) gets the UI value appended
         String[] cpuAdd = LlamaServerManager.buildCommand("/x/e", CPU, MODEL, "0.0.0.0", 8080,
-                4096, "off", 4, false, 0, 0, null, null, "f16", "");
+                4096, "off", 4, false, 0, 0, null, null, "f16", "", "");
         eq(idx(cpuAdd, "-ctk") > 0 && "f16".equals(cpuAdd[idx(cpuAdd, "-ctk") + 1]), true,
                 "vc119②: cpu profile (no -ctk) gets UI value appended");
         eq(idx(cpuAdd, "-ctk") > idx(cpuAdd, "--threads"), true,
@@ -2475,7 +2541,7 @@ public final class LlamaLogicTest {
                 "vc121: invalid --ctk/--ctv retired from profiles.json");
         String[] c = LlamaServerManager.buildCommand("libllamaserver.so",
                 "-m {MODEL} --ctk q8_0 --ctv q8_0", "/data/data/x/m.gguf",
-                "0.0.0.0", 8080, 4096, "on", 4, false, 1024, 0, null, "", "q8_0", "");
+                "0.0.0.0", 8080, 4096, "on", 4, false, 1024, 0, null, "", "q8_0", "", "");
         eq(idx(c, "-ctk") > 0 && "q8_0".equals(c[idx(c, "-ctk") + 1]), true,
                 "vc121: even legacy --ctk profile input re-emitted as upstream-valid -ctk");
         eq(count(c, "--ctk") + count(c, "--ctv"), 0, "vc121: argv never carries invalid --ctk/--ctv");
@@ -5569,14 +5635,14 @@ public final class LlamaLogicTest {
             String htp = "--load-mode none -m {MODEL} --ctx-size 8192 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 --device HTP0";
             String[] cmd = LlamaServerManager.buildCommand("/x/libllamaserver.so", htp,
                     "/s/m.gguf", "127.0.0.1", 8080, 8192, "off", 4, false, 1024, 0,
-                    "/data/slots", "", "q4_0", "");
+                    "/data/slots", "", "q4_0", "", "");
             int ck = idx(cmd, "-ctk"), cv = idx(cmd, "-ctv");
             eq(ck > 0 && "q8_0".equals(cmd[ck + 1]), true, "vc179B: argv -ctk 落 q8_0（非 UI 的 q4_0）");
             eq(cv > 0 && "q8_0".equals(cmd[cv + 1]), true, "vc179B: argv -ctv 落 q8_0");
             eq(contains(cmd, "q4_0"), false, "vc179B: argv 无 q4_0 残留");
             String[] gpu = LlamaServerManager.buildCommand("/x/libllamaocl.so",
                     "--load-mode none -m {MODEL} -ctk q8_0", "/s/m.gguf", "127.0.0.1", 8080, 8192,
-                    "off", 4, false, 0, 0, "/data/slots", "", "q4_0", "");
+                    "off", 4, false, 0, 0, "/data/slots", "", "q4_0", "", "");
             int gk = idx(gpu, "-ctk");
             eq(gk > 0 && "q4_0".equals(gpu[gk + 1]), true, "vc179B: GPU 档不被改写");
 
@@ -7595,7 +7661,7 @@ public final class LlamaLogicTest {
         //    extraArgs wins, exactly once, host/port from the builder still last
         String[] e = LlamaServerManager.buildCommand("/x/libllamaserver.so", OCL, path,
                 "127.0.0.1", 8080, 8192, "off", 4, false, 0, 0, null,
-                "--alias extra-name --host 9.9.9.9 --port 1", "q8_0", "");
+                "--alias extra-name --host 9.9.9.9 --port 1", "q8_0", "", "");
         eq(count(e, "--alias"), 1, "vc224C: extraArgs --alias not duplicated");
         eq(e[idx(e, "--alias") + 1], "extra-name", "vc224C: extraArgs --alias value kept");
         eq(contains(e, "9.9.9.9"), false, "vc224C: extraArgs --host dropped (fixed tail wins)");

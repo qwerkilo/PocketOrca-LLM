@@ -1729,7 +1729,7 @@ public class MainActivity extends Activity {
                                   final boolean slotsOn,
                                   final boolean publicOn, final boolean keyOn,
                                   final String kvSel, final String powerMode,
-                                  final String extraArgs) {
+                                  final String extraArgs, final String reasoningEffort) {
             MainActivity a = act.get();
             if (a == null || a.server == null) return "{\"ok\":false}";
             // vc104: the local key is auto-generated and Keystore-sealed in a
@@ -1749,7 +1749,7 @@ public class MainActivity extends Activity {
                 a.server.start(modelPath, profileId, port, ctxSize, reasoning,
                         threads, noKvOffload, ubatchSize, sleepIdleSeconds, kvSel, powerMode,
                         slotsOn,
-                        publicOn, apiKey, extraArgs);
+                        publicOn, apiKey, extraArgs, reasoningEffort);
                 // T5: promote to foreground service while running
                 ServerService.start(a.getApplicationContext());
             }, "bridge-start").start();

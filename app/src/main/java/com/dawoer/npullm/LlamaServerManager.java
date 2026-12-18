@@ -356,6 +356,9 @@ final class LlamaServerManager {
     private volatile String lastKvSel = "q8_0";
     /** vc119: UI power mode for NPU/MTP ("" = engine default burst, no env). */
     private volatile String lastPowerMode = "";
+    /** vc242 (ticket 02): UI thinking-effort level for the server-side fallback
+     *  flag (""|"off" = no --reasoning-effort; else low/medium/high/xhigh/max). */
+    private volatile String lastReasoningEffort = "";
 
     /** vc119: legal GGML_HEXAGON_POWER_MODE values (llama.cpp #30423, v150). */
     static final String[] POWER_MODES = {
@@ -451,7 +454,7 @@ final class LlamaServerManager {
                             final int threads, final boolean noKvOffload, final int ubatchSize,
                             final int sleepIdleSeconds) {
         start(modelPath, profileId, newPort, ctxSize, reasoning, threads,
-                noKvOffload, ubatchSize, sleepIdleSeconds, "q8_0", "", false, false, null, null);
+                noKvOffload, ubatchSize, sleepIdleSeconds, "q8_0", "", false, false, null, null, "");
     }
 
     synchronized void start(final String modelPath, final String profileId, final int newPort,
@@ -460,7 +463,7 @@ final class LlamaServerManager {
                             final int sleepIdleSeconds, final String kvSel,
                             final String powerMode, final boolean slotsOn,
                             final boolean publicOn, final String apiKey,
-                            final String extraArgs) {
+                            final String extraArgs, final String reasoningEffort) {
         if (state == ST_STARTING || state == ST_RUNNING) return;
         port = newPort;
         lastProfile = profileId;
@@ -474,6 +477,10 @@ final class LlamaServerManager {
         if (kvSel != null && !lastKvSel.equals(kvSel))
             logLine("[kv] NPU 引擎不支持 Q4_0 KV 缓存，已改用 Q8_0");
         lastPowerMode = isPowerMode(powerMode) ? powerMode : "";
+        // vc242 (ticket 02): remember the UI thinking-effort level so buildCommand
+        // can append --reasoning-effort as the server-side fallback. bmoe returns
+        // below and never reaches buildCommand, so it never carries the flag.
+        lastReasoningEffort = (reasoningEffort == null) ? "" : reasoningEffort;
         // vc104: remember the key for local Java->server calls (Bearer auth)
         // and the CLI page. Never logged, never echoed into the WebView.
         lastApiKey = (apiKey == null || apiKey.isEmpty()) ? null : apiKey;
@@ -563,7 +570,7 @@ final class LlamaServerManager {
                 publicOn ? "0.0.0.0" : "127.0.0.1", newPort, ctxSize, reasoning,
                 threads, noKvOffload, ubatchSize, sleepIdleSeconds,
                 slotsOn ? slotsDir(ctx).getAbsolutePath() : null, extraArgs,
-                lastKvSel, lastPowerMode);
+                lastKvSel, lastPowerMode, lastReasoningEffort);
         // vc104: opt-in local API key — llama.cpp `--api-key KEY` (arg.cpp
         // "KEY", repeatable). Non-empty (after trim) only when the UI switch
         // is on. bmoe never reaches buildCommand (own argv builder).
@@ -1201,7 +1208,7 @@ final class LlamaServerManager {
                                  int sleepIdleSeconds, String slotSavePath) {
         return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
                 threads, noKvOffload, ubatchSize, sleepIdleSeconds, slotSavePath, null,
-                "q8_0", "");
+                "q8_0", "", "");
     }
 
     static String[] buildCommand(String exe, String profileArgs, String modelPath,
@@ -1210,7 +1217,7 @@ final class LlamaServerManager {
                                  int sleepIdleSeconds, String slotSavePath, String extraArgs) {
         return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
                 threads, noKvOffload, ubatchSize, sleepIdleSeconds, slotSavePath, extraArgs,
-                "q8_0", "");
+                "q8_0", "", "");
     }
 
     /**
@@ -1225,7 +1232,7 @@ final class LlamaServerManager {
                                  String host, int port, int ctxSize, String reasoning,
                                  int threads, boolean noKvOffload, int ubatchSize,
                                  int sleepIdleSeconds, String slotSavePath, String extraArgs,
-                                 String kvSel, String powerMode) {
+                                 String kvSel, String powerMode, String reasoningEffort) {
         // vc179 (issue #8): HTP has no q4_0 set_rows kernel -> force q8_0.
         kvSel = clampKvSel(kvSel, profileArgs);
         String[] base = splitArgs(profileArgs);
@@ -1302,6 +1309,16 @@ final class LlamaServerManager {
         } else {
             cmd.add("--reasoning");
             cmd.add("on".equals(reasoning) ? "on" : "off");
+        }
+        // vc242 (ticket 02): server-side reasoning-effort fallback. The request
+        // body (chat_template_kwargs.reasoning_effort) is the primary carrier and
+        // takes effect immediately; this flag backs it up when the body is absent
+        // or a template's default differs. Only the llama.cpp path reaches here —
+        // bmoe has its own argv builder and never carries the flag.
+        if ("on".equals(reasoning) && reasoningEffort != null && !reasoningEffort.isEmpty()
+                && !"off".equals(reasoningEffort)) {
+            cmd.add("--reasoning-effort");
+            cmd.add(reasoningEffort);
         }
         if (slotSavePath != null && slotSavePath.length() > 0) {
             cmd.add("--slot-save-path");

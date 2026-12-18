@@ -4,14 +4,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `btnThink` 换成 6 段分段控件（关/低/中/高/超高/最高），触控 ≥44px、无新依赖、360px 起可用、深浅双主题、符合玻璃终端视觉规则
-- [ ] 档位值 `off`/`low`/`medium`/`high`/`xhigh`/`max` 映射到请求体：`off` → `enable_thinking:false`（不发送 `reasoning_effort`）；其余 → `enable_thinking:true` + `reasoning_effort:<档位>`
-- [ ] 请求体契约即时生效（选档后下一条消息即带新值，不重启引擎）
-- [ ] 6 档 label 进 i18n 静态字典（zh-TW/en）+ merge 块，i18n 审计 0 新增缺键
-- [ ] 档位持久化到思考状态通道，重启后保留
-- [ ] `tools/chat-reasoning-test.mjs` 锁请求体契约（选中「超高」→ `reasoning_effort:"xhigh"`；「关」→ 无 `reasoning_effort`）+ 分段控件交互；全绿
-- [ ] `tools/chat-shot.mjs` + `tools/site-audit.mjs` 视觉达标（6 段控件 ≥44px/双主题/360-1280px 无溢出/对比度），0 HARD / 0 违规
-- [ ] 构建（VC 递增）+ `fork-verify.sh`（VERIFY_OK）+ `test-fork-gate.sh`（GATE_TEST_OK）+ 复现构建 sha 一致
-- [ ] 真机装机（NP MCP 或手动）成功、无崩溃，界面验收通过
+- [x] `btnThink` 换成 6 段分段控件（关/低/中/高/超高/最高），触控 ≥44px、无新依赖、360px 起可用、深浅双主题、符合玻璃终端视觉规则
+- [x] 档位值 `off`/`low`/`medium`/`high`/`xhigh`/`max` 映射到请求体：`off` → `enable_thinking:false`（不发送 `reasoning_effort`）；其余 → `enable_thinking:true` + `reasoning_effort:<档位>`
+- [x] 请求体契约即时生效（选档后下一条消息即带新值，不重启引擎）
+- [x] 6 档 label 进 i18n 静态字典（zh-TW/en）+ merge 块，i18n 审计 0 新增缺键
+- [x] 档位持久化到思考状态通道，重启后保留
+- [x] `tools/chat-reasoning-test.mjs` 锁请求体契约（选中「超高」→ `reasoning_effort:"xhigh"`；「关」→ 无 `reasoning_effort`）+ 分段控件交互；全绿
+- [x] `tools/chat-shot.mjs` + `tools/site-audit.mjs` 视觉达标（6 段控件 ≥44px/双主题/360-1280px 无溢出/对比度），0 HARD / 0 违规
+- [x] 构建（VC 递增）+ `fork-verify.sh`（VERIFY_OK）+ `test-fork-gate.sh`（GATE_TEST_OK）+ 复现构建 sha 一致
+- [x] 真机装机（NP MCP 或手动）成功、无崩溃，界面验收通过
