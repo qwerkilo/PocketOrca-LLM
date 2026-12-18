@@ -109,3 +109,15 @@ appShell-only → 界面证据由用户目视确认：
 - [x] 无崩溃：crashDetected=false、DropBox 0
 
 <!-- vc243 验收关闭（commit 1d396df） -->
+
+## vc244（DSpark 档 + drafter 文件管理，ticket 03）装机（2026-12-18，同日）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc244.apk`，128,869,740 字节，sha256 `5aba0136c42b01c895bbf42f25d7e93fbea39d202d19b8e74db539add8eac24b`（连跑两次一致） |
+| 逻辑门 | `357 passed, 0 failed`（新增 testVc244Dspark 16 断言 + vc140A execs 加 `dspark` + vc242 调用点/断言同步 18 参） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true** |
+| 装机 | vc244 经 NP MCP 系统框覆盖 vc243（同证书 `de9cee63…`、不清数据）；PackageManager 确认 **versionCode 244、versionName 1.5.5、installed true、installMode=update**，sourceSha256 `5aba0136…` 与产物一致（`dialog_answered`） |
+| DSpark 运行时 | **延期**：用户暂无 DSpark drafter GGUF（`v4-dspark-Q8_0.gguf` 一类），`--spec-draft-model` 代入 + 阈值路径需真实 drafter 才能验证；装回后待用户备好 drafter 再测。非 DSpark 路径（思考强度/搜索/其它档）不受影响 |
+
+<!-- vc244 已装机；DSpark 运行时验收 pending（待用户备 drafter GGUF） -->
