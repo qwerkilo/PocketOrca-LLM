@@ -15,6 +15,8 @@
 #   6. shellcheck errors       error-severity findings over scripts/*.sh
 #   7. verify/gate-test flags  VERIFY_OK / GATE_TEST_OK
 #   8. wiring count            MUST-WIRE set size (0 = every runnable test wired)
+#   9. CRaP proxy alarms        alarms over the target-10 score (ticket 06); the
+#                               full per-class table is a separate section below
 #
 # This is a REPORT, not a gate:
 #   - every value is collected from a real run or a real file (no hardcoded
@@ -186,6 +188,26 @@ collect_wiring() {
   fi
 }
 
+# ---- ticket 06: CRaP zero-dependency proxy metric (target 10) ---------------
+# Runs the standalone analysis (tools/quality/crap.py) and appends its Markdown
+# section to the report.  The table summary goes into the 8-metric table as a
+# 9th row; the full per-class table lives in the CRaP section below it.
+# A CRaP alarm is a *report annotation* only — this collector never fails, and
+# the report is not a gate (see the header comment above).
+CRAP_MD=""   # the CRaP Markdown section, captured by collect_crap
+collect_crap() {
+  VAL="n/a"; NOTE="CRaP 代理指标不可用"
+  command -v python3 >/dev/null 2>&1 || { NOTE="python3 未安装"; return; }
+  local out rc alarms scored
+  out="$(python3 "$ROOT/tools/quality/crap.py" 2>&1)"; rc=$?
+  [ -n "$out" ] || { NOTE="crap.py 无输出（exit $rc）"; return; }
+  alarms="$(printf '%s\n' "$out" | sed -n 's/^报警 \([0-9]\+\) \/ \([0-9]\+\) 项。$/\1\/\2/p' | tail -n1)"
+  [ -n "$alarms" ] || { NOTE="crap.py 报警摘要行缺失（exit $rc）"; return; }
+  VAL="${alarms%/*}/报警 ${alarms#*/} 项"
+  NOTE="CRaP 代理指标（目标 10，零依赖）：${alarms%/*} 项超过目标；见下方 CRaP 段落（exit $rc）"
+  CRAP_MD="$out"
+}
+
 # ---- gather ----------------------------------------------------------------
 say "逻辑门断言（javac + LogicGate）"; collect_logic_gate; LOGIC_V="$VAL"; LOGIC_N="$NOTE"
 say "JS 行为断言（4 条 Playwright 缝）"; collect_js; JS_V="$VAL"; JS_N="$NOTE"
@@ -195,6 +217,7 @@ say "APK 确定性 sha"; collect_apk; APK_V="$VAL"; APK_N="$NOTE"
 say "shellcheck"; collect_shellcheck; SC_V="$VAL"; SC_N="$NOTE"
 say "校验门 / 门自测"; collect_gates; GATES_V="$VAL"; GATES_N="$NOTE"
 say "漏接线数"; collect_wiring; WIRE_V="$VAL"; WIRE_N="$NOTE"
+say "CRaP 代理指标"; collect_crap; CRAP_V="$VAL"; CRAP_N="$NOTE"
 
 # ---- assemble the Markdown table -------------------------------------------
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -202,11 +225,12 @@ BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown
 TS="$(date '+%Y-%m-%d %H:%M:%S %Z')"
 
 {
-  echo "# 质量报告 — 8 项指标"
+  echo "# 质量报告 — 9 项指标"
   echo ""
   echo "> 本版本：\`$SHA\`（分支 \`$BRANCH\`），采集于 $TS。"
   echo "> 由 \`tools/quality/metrics.sh\` 在 qa-gate（ticket 04）之后自动产出；"
   echo "> 这是**报告不是门**——任何指标不可得记为 \`n/a\` 并注明原因，绝不判失败。"
+  echo "> CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。"
   echo ""
   echo "| 指标 | 当前值 | 说明 |"
   echo "|---|---|---|"
@@ -218,7 +242,17 @@ TS="$(date '+%Y-%m-%d %H:%M:%S %Z')"
   echo "| shellcheck 错误 | $SC_V | $SC_N |"
   echo "| 校验门 / 门自测 | $GATES_V | $GATES_N |"
   echo "| 漏接线数 | $WIRE_V | $WIRE_N |"
+  echo "| CRaP 代理报警 | $CRAP_V | $CRAP_N |"
 } > "$OUT"
+
+# CRaP (ticket 06) is a section, not a single table row: the per-class table
+# goes here, below the summary table.  Appended as-is from collect_crap.
+if [ -n "$CRAP_MD" ]; then
+  {
+    echo ""
+    echo "$CRAP_MD"
+  } >> "$OUT"
+fi
 
 echo ""
 cat "$OUT"
