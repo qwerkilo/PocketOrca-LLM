@@ -629,7 +629,7 @@ public final class LlamaLogicTest {
                 java.nio.file.Paths.get("app/src/main/assets/profiles.json")),
                 java.nio.charset.StandardCharsets.UTF_8);
         org.json.JSONObject profs = new org.json.JSONObject(raw).getJSONObject("profiles");
-        eq(profs.length(), 5, "profiles count (vc90: -rpc, +mtp)");
+        eq(profs.length(), 6, "profiles count (vc90: -rpc, +mtp; vc244 +dspark)");
         eq(profs.has("htp") && profs.has("cpu") && profs.has("ocl"), true,
                 "engine ids htp/ocl/cpu unchanged");
         eq("bmoe".equals(profs.getJSONObject("bmoe").optString("engine")), true,

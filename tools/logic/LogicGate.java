@@ -63,6 +63,28 @@ public final class LogicGate {
         run("testVc242ReasoningEffort", () -> LlamaLogicTest.testVc242ReasoningEffort());
         run("testVc243EffortClamp", () -> LlamaLogicTest.testVc243EffortClamp());
         run("testVc244Dspark", () -> LlamaLogicTest.testVc244Dspark());
+        // ticket 01 wiring: the fixture-independent methods that read only repo files
+        // (or are pure logic) but were missing from the run() list — they were in
+        // main() so they never executed in the build gate. Dual-wiring rule (#555):
+        // both lists must carry a test; tools/logic-gate-wiring-check.py enforces it.
+        run("testCpuProfileExec", () -> LlamaLogicTest.testCpuProfileExec());
+        run("testExecEnvPolicy", () -> LlamaLogicTest.testExecEnvPolicy());
+        run("testBmoeLibClosure", () -> LlamaLogicTest.testBmoeLibClosure());
+        run("testMtpProfile", () -> LlamaLogicTest.testMtpProfile());
+        run("testVc91MtpCtxFollowsUi", () -> LlamaLogicTest.testVc91MtpCtxFollowsUi());
+        run("testVc101MicPermission", () -> LlamaLogicTest.testVc101MicPermission());
+        run("testVc109PrefillWalls", () -> LlamaLogicTest.testVc109PrefillWalls());
+        run("testVc113MoeCompat", () -> LlamaLogicTest.testVc113MoeCompat());
+        run("testVc118Batch1", () -> LlamaLogicTest.testVc118Batch1());
+        run("testVc125Fixes", () -> LlamaLogicTest.testVc125Fixes());
+        run("testVc129", () -> LlamaLogicTest.testVc129());
+        run("testVc134PageStructure", () -> LlamaLogicTest.testVc134PageStructure());
+        run("testVc138", () -> LlamaLogicTest.testVc138());
+        run("testVc147", () -> LlamaLogicTest.testVc147());
+        run("testVc152", () -> LlamaLogicTest.testVc152());
+        run("testVc165", () -> LlamaLogicTest.testVc165());
+        run("testVc166", () -> LlamaLogicTest.testVc166());
+        run("testVc175", () -> LlamaLogicTest.testVc175());
         System.out.println("\nLOGIC_GATE_RESULT: " + LlamaLogicTest.pass + " passed, "
                 + LlamaLogicTest.fail + " failed");
         if (LlamaLogicTest.fail > 0) System.exit(1);
