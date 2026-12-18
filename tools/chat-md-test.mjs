@@ -137,11 +137,11 @@ async function main() {
   const r4 = await page.evaluate(() => {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
     const note = b.querySelector(".wsNote");
-    return { has: !!note, text: note ? note.textContent : null, expected: T("联网搜索无结果，未附参考文献") };
+    return { has: !!note, text: note ? note.textContent : null, expected: T("联网搜索失败，未附参考文献") };
   });
   ok(r4.has, "wsNote appended to the bot bubble");
   ok(!!r4.text, "wsNote text non-empty");
-  eq(r4.text, r4.expected, "wsNote carries the i18n text");
+  eq(r4.text, r4.expected, "wsNote carries the FAILURE note (ok:false, not just empty)");
 
   // ===== 5) search timeout -> wsNote as well =====
   console.log("\n[5] search timeout -> wsNote");
@@ -160,9 +160,11 @@ async function main() {
   await page.waitForTimeout(40);
   const r5 = await page.evaluate(() => {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
-    return { has: !!b.querySelector(".wsNote") };
+    const note = b.querySelector(".wsNote");
+    return { has: !!note, text: note ? note.textContent : null, expected: T("联网搜索超时，未附参考文献") };
   });
   ok(r5.has, "wsNote appended on search timeout");
+  eq(r5.text, r5.expected, "wsNote carries the TIMEOUT note");
 
   // ===== 6) successful search -> refs render, no wsNote =====
   console.log("\n[6] successful search -> refs render, no wsNote");
@@ -189,6 +191,56 @@ async function main() {
   });
   eq(r6.note, false, "no wsNote when search succeeds");
   eq(r6.refs, 2, "reference rows render on success");
+
+  // ===== 7) ok:true + empty block + engine error -> note carries the reason =====
+  console.log("\n[7] ran-but-empty + engine error -> note shows per-engine reason");
+  await page.evaluate(() => {
+    window.AndroidBridge.__set("getStatus", '{"running":true}');
+    window._wsOn = true;
+    window.chatMsgs = [{ role: "user", content: "限流问题" }];
+    const inp = document.getElementById("chatInput");
+    if (inp) inp.value = "限流问题";
+    window.chatStreaming=false; chatSend();
+  });
+  await page.waitForTimeout(50);
+  await page.evaluate(() => {
+    const id = window._wsPending;
+    window.onWsResult(JSON.stringify({ ok: true, reqId: id, block: "", titles: [], engines: [], ms: 40, err: "", outcomes: { searxng: "http 403" } }));
+  });
+  await page.waitForTimeout(60);
+  await page.evaluate(() => { window.onChatDone("200", '{"completion_tokens":2,"total_ms":300}'); });
+  await page.waitForTimeout(40);
+  const r7 = await page.evaluate(() => {
+    const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
+    const note = b.querySelector(".wsNote");
+    return { text: note ? note.textContent : null, expected: T("联网搜索未返回结果") + "：searxng: http 403" };
+  });
+  eq(r7.text, r7.expected, "wsNote carries the per-engine reason (not a bare failure)");
+
+  // ===== 8) ok:true + empty block + no error -> clean "no matches" =====
+  console.log("\n[8] ran-but-empty, no error -> clean no-matches note");
+  await page.evaluate(() => {
+    window.AndroidBridge.__set("getStatus", '{"running":true}');
+    window._wsOn = true;
+    window.chatMsgs = [{ role: "user", content: "真没结果" }];
+    const inp = document.getElementById("chatInput");
+    if (inp) inp.value = "真没结果";
+    window.chatStreaming=false; chatSend();
+  });
+  await page.waitForTimeout(50);
+  await page.evaluate(() => {
+    const id = window._wsPending;
+    window.onWsResult(JSON.stringify({ ok: true, reqId: id, block: "", titles: [], engines: [], ms: 40, err: "", outcomes: {} }));
+  });
+  await page.waitForTimeout(60);
+  await page.evaluate(() => { window.onChatDone("200", '{"completion_tokens":2,"total_ms":300}'); });
+  await page.waitForTimeout(40);
+  const r8 = await page.evaluate(() => {
+    const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
+    const note = b.querySelector(".wsNote");
+    return { text: note ? note.textContent : null, expected: T("联网搜索完成，没有匹配结果") };
+  });
+  eq(r8.text, r8.expected, "wsNote carries the clean no-matches note");
 
   const r = result();
   console.log("\n" + r.passed + " passed, " + r.failed + " failed");

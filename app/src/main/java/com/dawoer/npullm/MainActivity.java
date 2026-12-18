@@ -3589,6 +3589,16 @@ public class MainActivity extends Activity {
                     po.put("engines", ea);
                     po.put("ms", System.currentTimeMillis() - t0);
                     po.put("err", "");
+                    // vc236: surface per-engine outcome (why 0 results) so JS can
+                    // tell "clean empty SERP" from "http 403 / parse / timeout".
+                    org.json.JSONObject oc = new org.json.JSONObject();
+                    try {
+                        for (java.util.Map.Entry<String, String> en :
+                                r.outcomes.entrySet()) {
+                            oc.put(en.getKey(), en.getValue());
+                        }
+                    } catch (Throwable ignore) {}
+                    po.put("outcomes", oc);
                     payload = po.toString();
                 }
             } catch (Throwable e) {

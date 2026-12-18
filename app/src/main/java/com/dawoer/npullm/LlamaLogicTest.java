@@ -147,8 +147,36 @@ public final class LlamaLogicTest {
         testVc224();
         testVc226();
         testVc149();
+        testVc236WsOutcomes();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
+    }
+
+    /** vc236: a no-result search must not be reported as a failure, and the
+     *  per-engine reason must reach the UI. WsFetchWorker surfaces
+     *  SearchResponse.outcomes into the onWsResult payload; JS then splits
+     *  "ok:false" (real failure) from "ok:true + block:''" (ran, 0 results)
+     *  and shows the offending engine when the channel reported an error. */
+    static void testVc236WsOutcomes() throws Exception {
+        System.out.println("== vc236: search outcomes surface ==");
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/MainActivity.java")), "UTF-8");
+        String js = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
+        eq(ma.contains("po.put(\"outcomes\", oc)"), true,
+                "vc236: WsFetchWorker puts outcomes into the payload");
+        eq(ma.contains("r.outcomes.entrySet()"), true,
+                "vc236: outcomes read from SearchResponse");
+        eq(js.contains("if(!o.ok)return window._wsNoResult=!0,window._wsNoteTxt"), true,
+                "vc236: JS splits ok:false from ok:true + block:''");
+        eq(js.contains("T(\"联网搜索未返回结果\")+\"：\"+er"), true,
+                "vc236: JS prefixes the per-engine reason");
+        eq(js.contains("nn.textContent=window._wsNoteTxt||T("), true,
+                "vc236: wsNote carries the specific note text");
+        eq(js.contains("\"联网搜索失败，未附参考文献\":\"聯網搜尋失敗，未附參考文獻\""), true,
+                "vc236: zh-TW failure key present");
+        eq(js.contains("\"联网搜索失败，未附参考文献\":\"Web search failed"), true,
+                "vc236: en failure key present");
     }
 
     static void eq(Object actual, Object expected, String name) {
