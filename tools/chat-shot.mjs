@@ -33,10 +33,27 @@ await page.evaluate(() => {
   window.onChatReasoning("低功耗高吞吐；GPU 面向并行渲染与通用计算。NPU 在手机上承担本地大模型推理；");
   window.onChatReasoning("GPU 侧重图形与可并行负载。");
   ui.think.classList.add("open"); // tap-to-expand state, readable evidence
-  ui.body.textContent =
-    "NPU（Neural Processing Unit）是专为神经网络计算设计的处理器，" +
-    "负责低功耗高吞吐的矩阵运算。它在手机上的角色是分担 CPU/GPU 的推理负载，" +
-    "让本地大模型以更低功耗运行。";
+  // vc235: the body streams markdown through the real renderer, so this shot is
+  // the visual evidence that ###/bold/lists/code/quote/link render (no third-party lib)
+  window.mdRenderInto(ui.body, [
+    "### NPU 是专为神经网络计算设计的处理器",
+    "",
+    "**NPU（Neural Processing Unit）** 负责低功耗高吞吐的矩阵运算，在手机上的角色是分担 CPU/GPU 的推理负载。",
+    "",
+    "- **NPU**：神经网络矩阵运算，低功耗高吞吐",
+    "- **GPU**：并行渲染与通用计算，功耗更高",
+    "- **CPU**：通用串行逻辑，单线程性能强",
+    "",
+    "```",
+    "# 本地推理功耗对比",
+    "NPU  1.2 W  @ 45 tok/s",
+    "GPU  4.8 W  @ 28 tok/s",
+    "```",
+    "",
+    "> 结论：把本地大模型推理放在 NPU 上，可以在更低功耗下跑通长文本。",
+    "",
+    "[架构总览](https://example.com/npu-overview)",
+  ].join("\n"));
   ui.cur.style.display = "none";
   const refs = document.createElement("div");
   refs.className = "chatRefs";
@@ -79,6 +96,35 @@ await page.waitForTimeout(120);
 await page.screenshot({ path: join(dir, "chat-think-reopen-phone-dark.png") });
 console.log("shot chat-think-reopen-phone-dark.png");
 
+// vc235 evidence: a markdown body (already rendered above) + the persistent
+// search-failure note (wsNote). Extra combos so the renderer + note are provable.
+for (const c of [
+  { name: "md-phone-dark", w: 412, h: 915, theme: "dark" },
+  { name: "md-phone-light", w: 412, h: 915, theme: "light" },
+  { name: "md-desktop-dark", w: 1280, h: 900, theme: "dark" },
+  { name: "wsnote-phone-dark", w: 412, h: 915, theme: "dark" },
+]) {
+  await page.setViewportSize({ width: c.w, height: c.h });
+  await page.evaluate((t) => { document.body.classList.toggle("light", t === "light"); }, c.theme);
+  if (c.name === "wsnote-phone-dark") {
+    // a second bot bubble showing the persistent search-failure note
+    await page.evaluate(() => {
+      const TT = (typeof window.T === "function") ? window.T : (x) => x;
+      const b = window.chatAddBubble("bot", "关于这个问题，我先给出一个初步回答。");
+      const n = document.createElement("div");
+      n.className = "wsNote";
+      n.textContent = TT("联网搜索无结果，未附参考文献");
+      b.appendChild(n);
+      const s = document.getElementById("chatScroll");
+      if (s) s.scrollTop = s.scrollHeight;
+    });
+  }
+  await page.waitForTimeout(120);
+  const shot = join(dir, `chat-${c.name}.png`);
+  await page.screenshot({ path: shot, fullPage: false });
+  console.log("shot", shot);
+}
+
 const combos = [
   { name: "phone-dark", w: 412, h: 915, theme: "dark" },
   { name: "phone-light", w: 412, h: 915, theme: "light" },
@@ -120,7 +166,7 @@ const py = `
 from PIL import Image, ImageFilter, ImageEnhance, ImageOps
 import os, re
 d = ${JSON.stringify(dir)}
-pat = re.compile(r"^chat-(?:phone|desktop)-(?:dark|light)\\.png$")
+pat = re.compile(r"^chat-(?:md|wsnote)?-(?:phone|desktop)-(?:dark|light)\\.png$")
 for f in sorted(x for x in os.listdir(d) if pat.match(x)):
     p = os.path.join(d, f)
     im = Image.open(p).convert("RGB")
