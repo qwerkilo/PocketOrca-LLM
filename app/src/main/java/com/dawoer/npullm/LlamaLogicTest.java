@@ -148,6 +148,7 @@ public final class LlamaLogicTest {
         testVc226();
         testVc149();
         testVc236WsOutcomes();
+        testVc237SerpQuality();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -177,6 +178,48 @@ public final class LlamaLogicTest {
                 "vc236: zh-TW failure key present");
         eq(js.contains("\"联网搜索失败，未附参考文献\":\"Web search failed"), true,
                 "vc236: en failure key present");
+    }
+
+    /** vc237: Bing's quality gate must not reject genuine CJK SERPs whose
+     *  titles carry the phrase split across words ("连接测试" -> titles with
+     *  "测试"/"连接"), while still rejecting degraded buckets (zero bigram
+     *  overlap); and baidu's parser must survive baidu.com dropping the
+     *  "mu" field from data-log by falling back to the block's http anchor. */
+    static void testVc237SerpQuality() throws Exception {
+        System.out.println("== vc237: bing CJK bigram gate + baidu anchor fallback ==");
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/search/SearchService.java")), "UTF-8");
+        eq(ma.contains("cjkBigramMatches"), true, "vc237: cjk bigram helper present");
+        eq(ma.contains("baiduFallbackLink"), true, "vc237: baidu anchor fallback present");
+        // A. the 连接测试 speed-test probe: Bing titles carry the words but
+        // not the contiguous token — must now be accepted.
+        eq(SearchService.serpMatchesQuery("\u8fde\u63a5\u6d4b\u8bd5",
+                "\u5728\u7ebfping_\u591a\u5730ping_\u7f51\u7edc\u5ef6\u8fdf\u6d4b\u8bd5 - TCPING.CN"), true,
+                "vc237A: split CJK phrase accepted via bigram");
+        eq(SearchService.serpMatchesQuery("\u8fde\u63a5\u6d4b\u8bd5",
+                "\u7f51\u7edc\u8fde\u901a\u6027\u6d4b\u8bd5 - \u5168\u7403\u5ef6\u8fdf\u68c0\u6d4b - Net.Coffee"), true,
+                "vc237A: second split-CJK live title accepted");
+        // B. degraded buckets still share zero bigrams -> still rejected.
+        eq(SearchService.serpMatchesQuery("\u4e2d\u56fd \u4eba\u5de5\u667a\u80fd",
+                "\u5386\u53f2\u4e0a\u7684\u4eca\u5929 - \u51e4\u51f0\u7f51"), false,
+                "vc237B: On-This-Day degraded bucket still rejected");
+        eq(SearchService.serpMatchesQuery("iphone 15 pro",
+                "DeepSeek \u77e5\u4e4e \u65e5\u62a5"), false,
+                "vc237B: EN degraded bucket still rejected (verbatim kept)");
+        // C. baidu anchor fallback: a mu-less card with an http anchor
+        // survives; a mu-less card without one is still skipped.
+        String baiduHtml = "<div class='c-result' data-log='{&quot;mu&quot;:&quot;http://example.com/a&quot;}'>"
+                + "<h3>Title A</h3></div>"
+                + "<div class='c-result'><h3>mu-gone card</h3>"
+                + "<a href='https://m.baidu.com/from=844/bd_page_type=1'>mu-gone card</a></div>"
+                + "<div class='c-result'><h3>no-link card</h3><p>skip</p></div>";
+        java.util.List<SearchService.SearchResult> br = SearchService.parseBaiduSerp(
+                org.jsoup.Jsoup.parse(baiduHtml), 5);
+        eq(br.size(), 2, "vc237C: mu card + fallback card -> 2 (no-link still skipped)");
+        eq(br.get(0).url, "http://example.com/a", "vc237C: mu unwrapped (primary)");
+        eq(br.get(1).url, "https://m.baidu.com/from=844/bd_page_type=1",
+                "vc237C: mu-less card falls back to http anchor");
+        eq(SearchService.baiduFallbackLink(null), "", "vc237C: null block -> empty");
     }
 
     static void eq(Object actual, Object expected, String name) {

@@ -30,7 +30,7 @@ BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 FORK_DIR=/root/.pocketorca-fork
 
 # ---- version single source of truth (ticket 04: vc226 search timeouts 3s) ----
-VC=236
+VC=237
 VN=1.5.5
 
 # ---- official upstream APK for native libs ----
@@ -223,8 +223,9 @@ mkdir -p "$BUILD/logic-classes"
 javac --release 11 -encoding UTF-8 -cp "$CP" -d "$BUILD/logic-classes" \
   $SRC $NANO "$REPO/tools/logic/LogicGate.java" || fail "logic javac"
 [ -f "$BUILD/logic-classes/com/dawoer/npullm/LogicGate.class" ] || fail "LogicGate.class missing"
-# test-libs/org-json.jar must precede android.jar so the real JSONObject wins over the SDK stub
-(cd "$REPO" && java -cp "$BUILD/logic-classes:$REPO/test-libs/org-json.jar:$TC/android.jar" \
+# test-libs/org-json.jar must precede android.jar so the real JSONObject wins over the SDK stub;
+# jsoup is a real dependency of SearchService (parseBaiduSerp etc.) and must be on the run path too
+(cd "$REPO" && java -cp "$BUILD/logic-classes:$REPO/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar" \
   com.dawoer.npullm.LogicGate) || fail "logic gate"
 
 echo "== strip MethodParameters (javac 21 inner-class pitfall; only nanohttpd, like upstream) =="

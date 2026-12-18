@@ -422,8 +422,44 @@ public class SearchService {
             total++;
             if (!isQueryToken(w)) continue;
             if (t.contains(w)) return true;
+            // vc237: Bing SERPs split CJK phrases, so a token like
+            // "连接测试" rarely echoes verbatim (titles carry "测试" and
+            // "连接" separately) while the SERP is genuine — accept when
+            // any 2-char CJK bigram of the token appears in the titles.
+            if (hasCjk(w) && cjkBigramMatches(w, t)) return true;
         }
         return total > 8;
+    }
+
+    /** vc237: does the token contain a CJK ideograph? */
+    static boolean hasCjk(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 0x4e00 && c <= 0x9fff) return true;
+        }
+        return false;
+    }
+
+    /**
+     * vc237: any contiguous 2-char CJK bigram of the token appearing in the
+     * titles. Degraded buckets (DeepSeek-Zhihu digest / On-This-Day history,
+     * vc129) still share zero such bigrams, so that protection is preserved;
+     * pure-EN tokens keep the verbatim requirement. Pure-digit / short tokens
+     * are never query tokens (isQueryToken), so they never reach here.
+     */
+    static boolean cjkBigramMatches(String token, String titles) {
+        String t = token == null ? "" : token.toLowerCase();
+        if (t.length() < 2) return false;
+        for (int i = 0; i + 1 < t.length(); i++) {
+            char a = t.charAt(i);
+            char b = t.charAt(i + 1);
+            if (a < 0x4e00 || a > 0x9fff) continue;
+            if (b < 0x4e00 || b > 0x9fff) continue;
+            if (titles.indexOf(a) < 0 || titles.indexOf(b) < 0) continue;
+            if (titles.contains(t.substring(i, i + 2))) return true;
+        }
+        return false;
     }
 
     /** vc129: a token gates only if it is substantive (len >= 4, or CJK). */
@@ -880,6 +916,11 @@ public class SearchService {
             if (h3 == null) continue;
             String title = h3.text().trim();
             String link = baiduRealUrl(blk.attr("data-log"));
+            // vc237: baidu dropped the "mu" field from data-log, so genuine
+            // result blocks have no extractable target — fall back to the
+            // block's own http anchor (the title link, an m.baidu.com
+            // redirect to the real page) instead of skipping the result.
+            if (link.length() == 0) link = baiduFallbackLink(blk);
             if (link.length() == 0) continue;
             String snip = "";
             Element p = blk.selectFirst("[class*=summary-text]");
@@ -902,6 +943,21 @@ public class SearchService {
         if (e < 0) return "";
         String u = s.substring(s0, e).trim();
         return u.startsWith("http") ? u : "";
+    }
+
+    /**
+     * vc237: baiduRealUrl depends on the "mu" field inside the block's
+     * data-log, which baidu.com removed from its mobile SERP markup
+     * (2026-12: data-log now carries an "e" token, and the block's only
+     * http anchor is an m.baidu.com/baidu.php redirect). Fall back to the
+     * first http anchor of the block — the title link — so genuine SERPs
+     * survive instead of every mu-less block being skipped.
+     */
+    public static String baiduFallbackLink(org.jsoup.nodes.Element blk) {
+        if (blk == null) return "";
+        org.jsoup.nodes.Element a = blk.selectFirst("a[href^=http]");
+        if (a == null) return "";
+        return a.attr("href").trim();
     }
 
     /** vc130: GitHub repository search, anonymous REST API (user decision
