@@ -89,3 +89,23 @@ appShell-only → 界面证据由用户目视确认。重点验证联网搜索�
 - [x] 其余不变项抽查：11 页正常、浅/深主题、思考折叠、Markdown 渲染（用户确认「次要项也全部没问题了」）；其余引擎（SearXNG 填可达地址）未启用属可选
 
 <!-- 用户已确认主要项 + 次要抽查项，vc240 验收关闭 -->
+
+## vc242 + vc243（思考强度 6 档 + 服务端兜底 + 模型不支持档位自动映射）装机（2026-12-18，同日）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 vc242 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc242.apk`，128,865,644 字节，sha256 `be6f00fd79bca81b227d5ab31c35b9028db80247847ded4e1a632928db7d94b2`（连跑两次一致） |
+| 产物 vc243 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc243.apk`，128,865,644 字节，sha256 `2e9438e6c6090a43a89d296d854ccca5fc2b72fcae2a2e58016c70b83a618598`（连跑两次一致） |
+| 逻辑门 | vc242：`329 passed, 0 failed`（testVc242ReasoningEffort 20 断言）；vc243：`341 passed, 0 failed`（新增 testVc243EffortClamp 13 断言 + vc242F5 断言同步为 `effortClamp(thinkLevel)`） |
+| dex 门 | vc242 `np_apk_verify_dex` **verdict=go / safeToInstall=true / 0 issues** |
+| 装机 | vc242 经 NP MCP 系统框覆盖 vc240（同证书、不清数据）；用户试「最高」→ **模型只接受 high/low，回 HTTP 400**（`Unexpected reasoning effort max. Supported types are high (default) and low.`）。vc243 修复后用户**手动安装**覆盖 vc242（vc243 系统框同样未显示，MIUI 安装框可见性坑复发） |
+| 启动 | `np_apk_runtime_report` **versionCode 243、versionName 1.5.5、installed true、crashDetected=false**；DropBox **0 条** |
+
+## 界面验收（vc243 思考强度 + 自动映射，human handover）
+
+appShell-only → 界面证据由用户目视确认：
+- [x] 6 段分段控件可选、点「最高」等档位即时生效（不重启引擎）——vc241 已在本轮验证
+- [x] **自动映射**：用户回报「自动映射成功了」——选模型不支持的档位后，App 学支持集并钳制到集内最高档、重发同一轮，**不再报 HTTP 400**、界面显示「已自动映射到 X」
+- [x] 无崩溃：crashDetected=false、DropBox 0
+
+<!-- vc243 验收关闭（commit 1d396df） -->
