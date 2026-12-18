@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+#
+# qa-gate.sh — aggregate quality gate: one command, every check.
+#
+# Serial aggregation of the fork's 7 verification seams (spec q12/q14,
+# docs/testing-quality-system-design.md):
+#   1. logic-gate     lightweight PC-JVM LogicGate (javac + java; NOT fork-build)
+#   2. fork-verify    artifact verification gate (13 invariants)
+#   3. test-fork-gate fork-verify self-test (positive + negative tampering)
+#   4. playwright     4 headless-Chromium behavior seams (refs/search/reasoning/md)
+#   5. site-audit     66-combination eight-dimension audit
+#   6. i18n-audit     no NEW missing dict keys (known-good baseline kept)
+#   7. shellcheck     scripts/*.sh at severity=error (SKIP if tool absent)
+#
+# Any non-zero seam -> exit 1. All seams pass (SKIP does not fail) -> exit 0 and
+# print "QA_GATE_RESULT: N/7 passed". Run AFTER the build, BEFORE install
+# (q14: independent of fork-build, never blocks packaging).
+#
+# Usage: bash scripts/qa-gate.sh [apk]
+# Env:
+#   I18N_BASELINE          known-good count of missing dict keys (default 33: current
+#                          known-good set; vc244 recorded 33, the design's "34" is a
+#                          historical ceiling, so 33 catches any single new key)
+#   POCKETORCA_BUILD_DIR   logic-gate javac output dir (default /tmp/opencode/pocketorca-fork-build)
+#   POCKETORCA_TOOLCHAIN   toolchain cache dir (default /root/.pocketorca-fork/toolchain)
+#   PW_CORE_DIR            playwright-core install dir (default /tmp/opencode/pw, read by harness.mjs)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TC="${POCKETORCA_TOOLCHAIN:-/root/.pocketorca-fork/toolchain}"
+BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
+# single source of truth: the artifact version comes from fork-build.sh
+VC="$(sed -n 's/^VC=//p' "$ROOT/scripts/fork-build.sh")"
+VN="$(sed -n 's/^VN=//p' "$ROOT/scripts/fork-build.sh")"
+APK="${1:-$ROOT/build/fork/PocketOrca-LLM-v${VN}-fork-vc${VC}.apk}"
+I18N_BASELINE="${I18N_BASELINE:-33}"
+[ -n "$VC" ] && [ -n "$VN" ] || { echo "QA_GATE_FAIL: cannot read VC/VN from fork-build.sh" >&2; exit 1; }
+
+# ---- colors (auto-off when not a tty) ----
+# shellcheck disable=SC2317  # seam functions dispatched dynamically via "$fn"; "unreachable" is a false positive
+if [ -t 1 ]; then
+  GREEN=$'\033[1;32m'; RED=$'\033[1;31m'; YELLOW=$'\033[1;33m'; NC=$'\033[0m'
+else
+  GREEN=""; RED=""; YELLOW=""; NC=""
+fi
+c() { printf '%s%s%s' "$2" "$1" "$NC"; }   # c "text" color
+
+SEAM_SKIP=42
+TOTAL=7
+PASSED=0; FAILED=0; SKIPPED=0
+declare -a SEAM_NAMES=(dummy logic-gate fork-verify test-fork-gate playwright site-audit i18n-audit shellcheck)
+declare -a SEAM_STATES=(dummy dummy dummy dummy dummy dummy dummy dummy)
+declare -a SEAM_TIMES=(dummy 0 0 0 0 0 0 0 0)
+
+run_seam() {  # idx name fn
+  local idx="$1" name="$2" fn="$3" rc=0 start end secs
+  start=$(date +%s%N)
+  echo ""
+  echo "== [$idx/$TOTAL] $name =="
+  "$fn" || rc=$?
+  end=$(date +%s%N)
+  secs=$(awk -v d=$((end - start)) 'BEGIN{printf "%.1f", d / 1e9}')
+  SEAM_TIMES[$idx]="$secs"
+  if [ "$rc" -eq 0 ]; then
+    PASSED=$((PASSED + 1)); SEAM_STATES[$idx]=PASS
+    echo "  $(c "PASS" "$GREEN") (${secs}s)"
+  elif [ "$rc" -eq "$SEAM_SKIP" ]; then
+    SKIPPED=$((SKIPPED + 1)); SEAM_STATES[$idx]=SKIP
+    echo "  $(c "SKIP" "$YELLOW") (${secs}s)"
+  else
+    FAILED=$((FAILED + 1)); SEAM_STATES[$idx]=FAIL
+    echo "  $(c "FAIL" "$RED") (${secs}s)"
+  fi
+  return 0
+}
+
+# ============================================================================
+# 1. logic-gate — lightweight PC-JVM LogicGate. javac + java only; never a full
+#    fork-build. classpath mirrors fork-build.sh's `== logic test (PC JVM) ==`
+#    step (test-libs/org-json.jar before android.jar so real JSONObject wins).
+# ============================================================================
+seam_logic_gate() {
+  local jdir="$BUILD/logic-classes" CP SRC NANO out rc
+  rm -rf "$jdir" || return 1
+  mkdir -p "$jdir" || return 1
+  CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar"
+  SRC="$(find "$ROOT/app/src/main/java" -name '*.java' | sort)" || return 1
+  NANO="$(find "$TC/nanohttpd-src" -name '*.java' | sort)" || return 1
+  [ -n "$SRC" ] || { echo "  fail: no java sources under app/src/main/java"; return 1; }
+  [ -n "$NANO" ] || { echo "  fail: nanohttpd sources missing in $TC/nanohttpd-src"; return 1; }
+  echo "  compile $(echo "$SRC" | wc -l) app + $(echo "$NANO" | wc -l) nanohttpd + LogicGate"
+  javac --release 11 -encoding UTF-8 -cp "$CP" -d "$jdir" $SRC $NANO "$ROOT/tools/logic/LogicGate.java" 2>&1 \
+    || { echo "  fail: logic javac"; return 1; }
+  [ -f "$jdir/com/dawoer/npullm/LogicGate.class" ] || { echo "  fail: LogicGate.class missing"; return 1; }
+  out="$( (cd "$ROOT" && java -cp "$jdir:$ROOT/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar" \
+    com.dawoer.npullm.LogicGate) 2>&1 )"; rc=$?
+  echo "$out" | grep -E '^(FAIL |LOGIC_GATE_RESULT)' | sed 's/^/  /' || true
+  [ "$rc" -eq 0 ] || { echo "  fail: logic gate run (exit $rc)"; return 1; }
+  echo "$out" | grep -q 'LOGIC_GATE_RESULT' || { echo "  fail: LOGIC_GATE_RESULT line missing"; return 1; }
+  return 0
+}
+
+# ============================================================================
+# 2. fork-verify — artifact verification gate.
+# ============================================================================
+seam_fork_verify() {
+  [ -f "$APK" ] || { echo "  fail: artifact not found: $APK"; return 1; }
+  local out rc
+  out="$(bash "$ROOT/scripts/fork-verify.sh" "$APK" 2>&1)"; rc=$?
+  echo "$out" | tail -n 3 | sed 's/^/  /'
+  [ "$rc" -eq 0 ] || return 1
+  return 0
+}
+
+# ============================================================================
+# 3. test-fork-gate — fork-verify self-test (positive + negative tampering).
+# ============================================================================
+seam_test_fork_gate() {
+  [ -f "$APK" ] || { echo "  fail: artifact not found: $APK"; return 1; }
+  local out rc
+  out="$(bash "$ROOT/scripts/test-fork-gate.sh" 2>&1)"; rc=$?
+  echo "$out" | sed 's/^/  /'
+  [ "$rc" -eq 0 ] || return 1
+  return 0
+}
+
+# ============================================================================
+# 4. playwright — 4 headless-Chromium behavior seams (shared harness.mjs).
+#    Each is its own function so a single red test is pinpointed in the report.
+# ============================================================================
+pw_run_one() {  # mjs
+  local t="$1" out rc
+  printf '  -- %s --\n' "${t%.mjs}"
+  out="$( (cd "$ROOT" && node "tools/$t") 2>&1 )"; rc=$?
+  echo "$out" | grep -E '[0-9]+ passed, [0-9]+ failed' | tail -n 1 | sed 's/^/     /'
+  if [ "$rc" -ne 0 ]; then
+    echo "$out" | grep -E '^  FAIL|^FAIL |Error:|playwright-core' | head -n 6 | sed 's/^/     /' || true
+    printf '     %s %s\n' "$(c "FAIL" "$RED")" "${t%.mjs}"
+    return 1
+  fi
+  printf '     %s %s\n' "$(c "PASS" "$GREEN")" "${t%.mjs}"
+  return 0
+}
+
+seam_playwright() {
+  local rc=0
+  pw_run_one chat-refs-test.mjs || rc=1
+  pw_run_one chat-search-test.mjs || rc=1
+  pw_run_one chat-reasoning-test.mjs || rc=1
+  pw_run_one chat-md-test.mjs || rc=1
+  [ "$rc" -eq 0 ] || return 1
+  return 0
+}
+
+# ============================================================================
+# 5. site-audit — 66-combination eight-dimension audit (exit 1 on any HARD).
+# ============================================================================
+seam_site_audit() {
+  local out rc
+  out="$( (cd "$ROOT" && node tools/site-audit.mjs) 2>&1 )"; rc=$?
+  echo "$out" | tail -n 5 | sed 's/^/  /'
+  [ "$rc" -eq 0 ] || { echo "  fail: site-audit found HARD findings"; return 1; }
+  return 0
+}
+
+# ============================================================================
+# 6. i18n-audit — raw audit exits 1 on the known-good baseline too, so the seam
+#    passes iff no NEW missing keys (<= I18N_BASELINE) AND the welcome layer has
+#    no hardcoded CJK. The exit code alone cannot be the verdict.
+# ============================================================================
+seam_i18n() {
+  local out rc missing=0 welcome=0
+  out="$( (cd "$ROOT" && node tools/i18n-audit.js) 2>&1 )"; rc=$?
+  echo "$out" | sed 's/^/  /'
+  missing="$(echo "$out" | grep -c '^  \[' || true)"
+  if echo "$out" | grep -q 'HARDCODED CJK LINES'; then welcome=1; fi
+  [ "$welcome" -eq 0 ] || { echo "  fail: welcome layer hardcoded CJK without data-i18n"; return 1; }
+  if [ "$missing" -gt "$I18N_BASELINE" ]; then
+    echo "  fail: $missing missing keys > baseline $I18N_BASELINE (new keys introduced)"
+    return 1
+  fi
+  echo "  ok: $missing missing keys (baseline $I18N_BASELINE, no new)"
+  return 0
+}
+
+# ============================================================================
+# 7. shellcheck — scripts/*.sh at severity=error. Missing tool -> SKIP (never
+#    a failure: the gate must not go red because a linter is absent).
+# ============================================================================
+seam_shellcheck() {
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    echo "  skip: shellcheck not installed (seam skipped, not a failure)"
+    return "$SEAM_SKIP"
+  fi
+  local out rc ver
+  ver="$(shellcheck --version | sed -n '1p' | tr -d '\r')"
+  out="$(shellcheck -S error "$ROOT"/scripts/*.sh 2>&1)"; rc=$?
+  [ -z "$out" ] || echo "$out" | sed 's/^/  /'
+  if [ "$rc" -eq 0 ]; then
+    echo "  ok: $ver — 0 error-severity findings across scripts/*.sh"
+    return 0
+  fi
+  echo "  fail: shellcheck error-severity findings"
+  return 1
+}
+
+# ============================================================================
+# run all seams in order
+# ============================================================================
+echo "==============================================================="
+echo " qa-gate — aggregate quality gate ($TOTAL seams)"
+echo " artifact: $APK"
+echo "==============================================================="
+
+run_seam 1 logic-gate seam_logic_gate
+run_seam 2 fork-verify seam_fork_verify
+run_seam 3 test-fork-gate seam_test_fork_gate
+run_seam 4 playwright seam_playwright
+run_seam 5 site-audit seam_site_audit
+run_seam 6 i18n-audit seam_i18n
+run_seam 7 shellcheck seam_shellcheck
+
+# ---- summary ----
+color_of() { case "$1" in PASS) printf '%s' "$GREEN";; FAIL) printf '%s' "$RED";; SKIP) printf '%s' "$YELLOW";; *) printf '%s' "$NC";; esac; }
+echo ""
+echo "==============================================================="
+for i in $(seq 1 "$TOTAL"); do
+  printf '  [%d/%d] %-14s %s (%ss)\n' "$i" "$TOTAL" "${SEAM_NAMES[$i]}" \
+    "$(c "${SEAM_STATES[$i]}" "$(color_of "${SEAM_STATES[$i]}")")" "${SEAM_TIMES[$i]}"
+done
+echo "---------------------------------------------------------------"
+if [ "$FAILED" -eq 0 ]; then
+  echo " QA_GATE_RESULT: $PASSED/$TOTAL passed ($FAILED failed, $SKIPPED skipped)"
+  echo "==============================================================="
+  exit 0
+fi
+echo " QA_GATE_RESULT: $PASSED/$TOTAL passed ($FAILED failed, $SKIPPED skipped)"
+echo "==============================================================="
+exit 1

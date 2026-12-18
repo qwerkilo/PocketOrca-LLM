@@ -22,6 +22,12 @@ bash scripts/fork-verify.sh
 
 # 3) 校验门自测（正反两向：真品必须 PASS，两个篡改副本必须 FAIL）
 bash scripts/test-fork-gate.sh
+
+# 4) 聚合质量门（出包后、装机前必跑；7 项全绿 = 可交付前提，见「聚合质量门」）
+bash scripts/qa-gate.sh
+
+# 5) 逻辑门正反自测（原样 → 全绿；篡改一处 → 门必红）
+bash scripts/test-logic-gate.sh
 ```
 
 当前产物（**可复现**）：
@@ -122,6 +128,32 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
   （`ok()` / `eq()` 计数，任一失败即退出码 1）。
 - `playwright-core` 不在本机时可用 `PW_CORE_DIR=/path/to/dir` 指向含 `node_modules` 的目录。
 - 与 `fork-build.sh` 的逻辑门互补：逻辑门验 Java 宿主行为，这条验 WebView 前端行为。
+
+## 聚合质量门（qa-gate.sh，spec q12/q14）
+
+`scripts/qa-gate.sh` 把 7 个校验项**串行聚合**成一条命令（任一非 0 → exit 1；全绿 → exit 0 +
+`QA_GATE_RESULT: N/7 passed`）：
+
+| # | seam | 内容 | 独立运行前提 |
+|---|---|---|---|
+| 1 | logic-gate | **轻量** PC-JVM 逻辑门（javac + java，不跑 fork-build；classpath 同 fork-build 的逻辑门步骤） | 工具链就绪 |
+| 2 | fork-verify | 产物校验门（13 类不变量） | APK 已出 |
+| 3 | test-fork-gate | 校验门正反自测（真品 PASS + 篡改副本 FAIL） | APK 已出 |
+| 4 | playwright | 4 条无头 Chromium 行为缝（refs 28 / search 23 / reasoning 38 / md 27 断言） | playwright-core + ms-playwright Chromium |
+| 5 | site-audit | 66 组合八维审计（0 HARD 才过） | 同上 |
+| 6 | i18n-audit | 无**新增**缺键（已知基线 `I18N_BASELINE=33`，原始 audit 本就 exit 1，故按基线比对） | node |
+| 7 | shellcheck | `scripts/*.sh` 在 severity=error（0 error 才过；工具缺失 → SKIP，不判失败） | shellcheck（可缺） |
+
+- **出包后、装机前独立运行**（q14）：不接进 `fork-build.sh`，不阻塞出包；Java 侧不变量
+  仍由 fork-build 内联逻辑门守着，UI 侧校验挡在出包之后、不会毁掉一个能装好的包。
+- **质量报告是交付前证据**：装机验收前必须见到 qa-gate 全绿（设计 q5/q13，缓解 q14 的
+  流程约定依赖）。
+- 环境变量：`I18N_BASELINE`（缺键基线，默认 33）、`POCKETORCA_TOOLCHAIN`、`POCKETORCA_BUILD_DIR`、
+  `PW_CORE_DIR`（playwright-core 目录，默认 `/tmp/opencode/pw`）。可选首个参数 = APK 路径。
+- **逻辑门正反自测** `scripts/test-logic-gate.sh`：正向跑原样逻辑门（应 700/0 PASS），
+  反向在临时副本给 `LogicGate.main()` 注入一个抛异常的 `run("tamperedSelfTest", …)`、
+  只重编译该副本并让它遮蔽真实类（classpath 前置），跑门应 FAIL（非 0 + `FAIL tamperedSelfTest`）；
+  篡改只在 throwaway 树，从不碰跟踪文件。证明门不会无理由绿灯。
 
 ## 已知坑（都已写进脚本/校验，勿回退）
 
