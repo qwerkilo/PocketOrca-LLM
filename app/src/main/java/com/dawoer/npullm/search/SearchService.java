@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.Map;
 
 /**
@@ -115,6 +116,25 @@ public class SearchService {
     public static final int BAIDU_MAX_ATTEMPTS = 3;
     public static final long BAIDU_RETRY_DELAY_MS = 250;
 
+    /** vc240: 对话框架——把「你知道吗」这类问法剥成真正的主题词。
+     * Bing 把开头的「你」当单字 term 分词，返回的是关于「你」的结果（真机实测），
+     * 主题词被丢掉后 SERP 整页无关，vc129 质量门只能整批拒绝。
+     * 只剥无歧义的问话包装（知道/请问/帮我查/什么是…），不剥裸的 查/搜/请/求/要
+     * ——那会误伤真实主题（「查理曼」「请假流程」「求职」）。 */
+    static final Pattern LEAD_FRAMES = Pattern.compile(
+            "^(?:你知道不知道|你知不知道|知不知道|你知道一下|你知道|知道"
+          + "|我想知道|我想了解|我想问一下|我想问|想了解一下|想了解|想问一下|想问"
+          + "|请问一下|请问|请教一下|请教"
+          + "|帮我查一下|帮我查查|帮我搜索一下|帮我搜索|帮我搜一下|帮我查|帮我搜|帮我找一下|帮我看看|帮我"
+          + "|麻烦查一下|麻烦查查|麻烦搜索一下|麻烦搜索|麻烦问一下|麻烦帮我|麻烦"
+          + "|查一下|查查|搜索一下|搜一下|搜搜|找一下|找找|了解一下|了解"
+          + "|什么是|啥是|什么叫|何为|求问|求教)(?:[^\\u4e00-\\u9fffA-Za-z0-9]{0,1}|一下)");
+    /** vc240: 句末语气词/疑问尾巴。 */
+    static final Pattern TRAIL_PARTICLE = Pattern.compile(
+            "(?:是什么意思呢|是什么意思呀|是什么意思吗|是什么意思|的意思|是指什么"
+          + "|是干什么的|的作用|是什么|是谁|有哪些内容|有哪些|怎么样|如何|怎样|咋样"
+          + "|呢吗|呢|吗|吧|啊|呀|嘛|么)(?:[？?。，,！!、：:；;\\s]*)$");
+
     // vc135: stamp the channel id onto results created by pure parse helpers
     // (they have no ChannelSpec). An engine already carried by the upstream
     // payload (searxng JSON) wins over the channel id.
@@ -156,6 +176,8 @@ public class SearchService {
         List<String> sources = new ArrayList<String>();
         java.util.Map<String, String> outcomes = new java.util.LinkedHashMap<String, String>();
         if (req != null && req.query.trim().length() > 0) {
+            // vc240: every channel searches the topic, not the conversational wrapper.
+            String q = cleanSearchQuery(req.query);
             Map<String, SearchResult> seen = new LinkedHashMap<String, SearchResult>();
             for (ChannelSpec ch : req.channels) {
                 ch.lastError = "";
@@ -169,19 +191,19 @@ public class SearchService {
                 List<SearchResult> rs;
                 try {
                     if ("searxng".equals(ch.type)) {
-                        rs = fetchSearxng(ch, req.query, req.count);
+                        rs = fetchSearxng(ch, q, req.count);
                     } else if ("bing".equals(ch.type) || "bing_cn".equals(ch.type)) {
-                        rs = fetchBingHtml(ch, req.query, req.count);
+                        rs = fetchBingHtml(ch, q, req.count);
                     } else if ("sogou".equals(ch.type)) {
-                        rs = fetchSogouHtml(ch, req.query, req.count);
+                        rs = fetchSogouHtml(ch, q, req.count);
                     } else if ("ddg".equals(ch.type)) {
-                        rs = fetchDdgHtml(ch, req.query, req.count);
+                        rs = fetchDdgHtml(ch, q, req.count);
                     } else if ("wikipedia".equals(ch.type)) {
-                        rs = fetchWikipediaApi(ch, req.query, req.count);
+                        rs = fetchWikipediaApi(ch, q, req.count);
                     } else if ("baidu".equals(ch.type)) {
-                        rs = fetchBaiduHtml(ch, req.query, req.count);
+                        rs = fetchBaiduHtml(ch, q, req.count);
                     } else if ("github".equals(ch.type)) {
-                        rs = fetchGithubApi(ch, req.query, req.count);
+                        rs = fetchGithubApi(ch, q, req.count);
                     } else {
                         rs = new ArrayList<SearchResult>(); // unknown type: skip, never throw
                     }
@@ -225,6 +247,24 @@ public class SearchService {
             }
         }
         return new SearchResponse(merged, System.currentTimeMillis() - t0, sources, outcomes);
+    }
+
+    /**
+     * vc240: strip conversational framing so the SERP gets the TOPIC, not the wrapper.
+     * {@code "你知道假面骑士利维斯吗"} -> {@code "假面骑士利维斯"}. Bing CN tokenises a
+     * leading 你 into a single-char term and answers about 你 instead of the topic
+     * (measured: 5 on-topic results for the cleaned query vs 5 about 你 for the raw one),
+     * so every engine — and the vc129 quality gate — sees the real subject. A cleanup that
+     * would gut the query (fewer than 2 chars left) returns it unchanged.
+     */
+    public static String cleanSearchQuery(String q) {
+        if (q == null) return "";
+        String s = q.trim();
+        if (s.length() == 0) return s;
+        String t = LEAD_FRAMES.matcher(s).replaceFirst("").trim();
+        t = TRAIL_PARTICLE.matcher(t).replaceFirst("").trim();
+        if (t.length() < 2) return s; // never return an empty/one-char query
+        return t;
     }
 
     /**

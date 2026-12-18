@@ -151,6 +151,7 @@ public final class LlamaLogicTest {
         testVc237SerpQuality();
         testVc238BaiduRetry();
         testVc239SearchNeverThrows();
+        testVc240CleanQuery();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -286,6 +287,40 @@ public final class LlamaLogicTest {
         SearchService.SearchResponse r2 = svc.search(
                 new SearchService.SearchRequest("\u6d4b\u8bd5", 5, chs));
         eq(r2 != null && r2.results.size() == 0, true, "vc239D: second call also returns cleanly");
+    }
+
+    static void testVc240CleanQuery() throws Exception {
+        System.out.println("== vc240: conversational query cleanup ==");
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/search/SearchService.java")), "UTF-8");
+        eq(ma.contains("cleanSearchQuery"), true, "vc240: helper present");
+        eq(ma.contains("String q = cleanSearchQuery(req.query)"), true,
+                "vc240: search() cleans the query once");
+        eq(ma.contains("q, req.count)"), true, "vc240: every channel searches the cleaned query");
+        // A. the exact device case: the conversational wrapper is stripped.
+        eq(SearchService.cleanSearchQuery("你知道假面骑士利维斯吗"), "假面骑士利维斯",
+                "vc240A: 你知道吗 -> topic");
+        eq(SearchService.cleanSearchQuery("你知道假面骑士利维斯吗？"), "假面骑士利维斯",
+                "vc240A2: trailing punctuation tolerated");
+        eq(SearchService.cleanSearchQuery("请问假面骑士利维斯是什么"), "假面骑士利维斯",
+                "vc240A3: 请问+是什么 -> topic");
+        eq(SearchService.cleanSearchQuery("帮我查一下假面骑士利维斯"), "假面骑士利维斯",
+                "vc240A4: 帮我查一下 -> topic");
+        eq(SearchService.cleanSearchQuery("什么是量子纠缠"), "量子纠缠",
+                "vc240A5: 什么是X -> X");
+        eq(SearchService.cleanSearchQuery("我想知道假面骑士利维斯"), "假面骑士利维斯",
+                "vc240A6: 我想知道 -> topic");
+        eq(SearchService.cleanSearchQuery("假面骑士利维斯怎么样"), "假面骑士利维斯",
+                "vc240A7: 怎么样 -> topic");
+        // B. already-topic / non-frame queries are untouched.
+        eq(SearchService.cleanSearchQuery("假面骑士利维斯"), "假面骑士利维斯",
+                "vc240B: no frame -> unchanged");
+        eq(SearchService.cleanSearchQuery("how to bake bread"), "how to bake bread",
+                "vc240B2: EN -> unchanged");
+        eq(SearchService.cleanSearchQuery("你知道吗"), "你知道吗",
+                "vc240B3: frame only, nothing left -> unchanged (never gut)");
+        eq(SearchService.cleanSearchQuery("你"), "你", "vc240B4: 1 char -> unchanged");
+        eq(SearchService.cleanSearchQuery(null), "", "vc240B5: null -> empty");
     }
 
     static void eq(Object actual, Object expected, String name) {
