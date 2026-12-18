@@ -133,6 +133,9 @@ svg.ic { width: 16px; height: 16px; stroke: currentColor; fill: none;
 #modelCard .quant.bad { color: var(--err); }
 #modelCard .quant.unk { color: var(--warn); }
 #modelCard .empty { color: var(--faint); }
+#draftCard .draft-name { color: #fff; font-weight: 600; word-break: break-all; }
+#draftCard .draft-meta { color: var(--dim); font-size: 12px; margin-top: 4px; }
+#draftCard .empty { color: var(--faint); }
 #btnPick, #btnMoeImport, #btnSpeedTest {
   margin-top: 10px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
   background: var(--surface2); color: var(--text); border: 1px dashed var(--border);
@@ -1123,6 +1126,7 @@ body.light #log { color:#d9e3de; }
           <button data-profile="ocl">GPU</button>
           <button data-profile="cpu">CPU</button>
           <button data-profile="mtp">MTP</button>
+          <button data-profile="dspark">DSpark</button>
         </div>
         <div id="moeEngine" style="display:none">
           <div class="seg" id="moeSeg">
@@ -1138,6 +1142,22 @@ body.light #log { color:#d9e3de; }
           <div id="moeImportStat" class="dim-line" style="display:none; margin-top:6px"></div>
           <div id="moeImportBar" style="display:none; height:6px; border-radius:3px; background:var(--surface2); border:1px solid var(--border); overflow:hidden; margin-top:6px"><div id="moeImportFill" style="height:100%; width:0%; background:var(--primary-hi); transition:width .3s"></div></div>
           <div id="moeImportName" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="card" id="draftCard" style="display:none">
+        <div class="card-title"><svg class="ic" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span data-i18n="DSpark草稿模型">DSpark草稿模型</span></div>
+        <div class="empty" id="dcEmpty" data-i18n="未选择草稿模型">未选择草稿模型</div>
+        <div id="dcBody" style="display:none">
+          <div class="draft-name" id="dcName"></div>
+          <div class="draft-meta" id="dcMeta"></div>
+        </div>
+        <button id="btnPickDraft" onclick="AndroidBridge.pickDraft()">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span data-i18n="浏览选择 GGUF">浏览选择 GGUF</span>
+        </button>
+        <div class="prow" id="rowDraftPMin" style="display:none; margin-top:6px">
+          <div class="plabel"><div><span data-i18n="置信度阈值">置信度阈值</span><div class="phint" data-i18n="spec-draft-p-min · 0=关闭">spec-draft-p-min · 0=关闭</div></div></div>
+          <input id="draftPMin" type="text" inputmode="decimal" placeholder="0" style="width:64px; text-align:center; flex:none">
         </div>
       </div>
 

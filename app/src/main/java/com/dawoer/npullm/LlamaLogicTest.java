@@ -154,6 +154,7 @@ public final class LlamaLogicTest {
         testVc240CleanQuery();
         testVc242ReasoningEffort();
         testVc243EffortClamp();
+        testVc244Dspark();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -334,7 +335,7 @@ public final class LlamaLogicTest {
         String HTP = "--no-mmap -m {MODEL} --ctx-size 8192 --ubatch-size 1024 -fa on -ngl 99 --device HTP0";
         // A. non-off level -> the flag with the level, right after --reasoning.
         String[] hi = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
-                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "xhigh");
+                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "xhigh", "", "");
         eq(idx(hi, "--reasoning-effort") > 0, true, "vc242A: --reasoning-effort appended (xhigh)");
         eq("xhigh".equals(hi[idx(hi, "--reasoning-effort") + 1]), true,
                 "vc242A2: the level value follows the flag");
@@ -347,20 +348,20 @@ public final class LlamaLogicTest {
         // B. every other level passes through.
         for (String lv : new String[]{"low", "medium", "high", "max"}) {
             String[] c = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
-                    8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", lv);
+                    8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", lv, "", "");
             eq("xhigh".equals(lv) ? true : lv.equals(c[idx(c, "--reasoning-effort") + 1]), true,
                     "vc242B: level " + lv + " carried verbatim");
         }
         // C. off / empty -> nothing appended.
         String[] off = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
-                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "off");
+                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "off", "", "");
         eq(idx(off, "--reasoning-effort"), -1, "vc242C: level off adds nothing");
         String[] empty = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
-                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "");
+                8080, 8192, "on", 6, false, 0, 0, null, "", "q8_0", "", "", "", "");
         eq(idx(empty, "--reasoning-effort"), -1, "vc242C2: empty level adds nothing");
         // D. reasoning off -> the level is meaningless, so no flag (never orphan).
         String[] roff = LlamaServerManager.buildCommand("/x/e", HTP, "/s/m.gguf", "0.0.0.0",
-                8080, 8192, "off", 6, false, 0, 0, null, "", "q8_0", "", "xhigh");
+                8080, 8192, "off", 6, false, 0, 0, null, "", "q8_0", "", "xhigh", "", "");
         eq(idx(roff, "--reasoning-effort"), -1, "vc242D: reasoning off drops the effort flag");
         eq(idx(roff, "--reasoning") > 0 && "off".equals(roff[idx(roff, "--reasoning") + 1]), true,
                 "vc242D2: --reasoning off survives");
@@ -376,18 +377,18 @@ public final class LlamaLogicTest {
                 java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/LlamaServerManager.java")), "UTF-8");
         eq(lsm.contains("lastReasoningEffort = (reasoningEffort == null) ? \"\" : reasoningEffort;"), true,
                 "vc242F: start() remembers the level");
-        eq(lsm.contains("lastKvSel, lastPowerMode, lastReasoningEffort);"), true,
-                "vc242F2: buildCommand gets the level");
+        eq(lsm.contains("lastKvSel, lastPowerMode, lastReasoningEffort,\n                lastDraftModel, lastDraftPMin);"), true,
+                "vc242F2: buildCommand gets the level + draft args");
         String ma = new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/MainActivity.java")), "UTF-8");
-        eq(ma.contains("final String extraArgs, final String reasoningEffort) {"), true,
-                "vc242F3: startServer bridge accepts the level");
-        eq(ma.contains("publicOn, apiKey, extraArgs, reasoningEffort);"), true,
-                "vc242F4: the level reaches server.start");
+        eq(ma.contains("final String extraArgs, final String reasoningEffort,\n                                  final String draftModel, final String draftPMin) {"), true,
+                "vc242F3: startServer bridge accepts the level + draft args");
+        eq(ma.contains("publicOn, apiKey, extraArgs, reasoningEffort,\n                        draftModel, draftPMin);"), true,
+                "vc242F4: the level + draft args reach server.start");
         String js = new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
-        eq(js.contains("value.replace(/[\\r\\n\\0]/g,\" \"),effortClamp(thinkLevel))"), true,
-                "vc242F5: JS sends the (possibly clamped) level as the last startServer arg");
+        eq(js.contains("value.replace(/[\\r\\n\\0]/g,\" \"),effortClamp(thinkLevel),(draft&&draft.path)||\"\",window._draftPMin())"), true,
+                "vc242F5: JS sends the clamped level + the draft args to startServer");
     }
 
     /** vc243: when the model's Jinja rejects the chosen reasoning effort with an
@@ -1013,6 +1014,70 @@ public final class LlamaLogicTest {
         eq(cmd[idx(cmd, "--reasoning") + 1], "on", "mtp: reasoning on explicit (value after flag)");
         eq(cmd[cmd.length - 1], "8080", "mtp: port appended last");
         eq(idx(cmd, "--host"), cmd.length - 4, "mtp: host before port");
+    }
+
+    /**
+     * vc244 (ticket 03): DSpark profile contract + buildCommand {DRAFT}/{P_MIN}
+     * substitution. Mirrors the mtp fidelity test but exercises the two new
+     * placeholders: drafter path substitution and the confidence-cutoff strip.
+     */
+    static void testVc244Dspark() throws Exception {
+        System.out.println("== vc244: dspark profile contract + draft substitution ==");
+        String raw = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/assets/profiles.json")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        org.json.JSONObject profs = new org.json.JSONObject(raw).getJSONObject("profiles");
+        org.json.JSONObject dsp = profs.getJSONObject("dspark");
+        eq(dsp.optString("binary"), "libllamaserver.so", "dspark: exec binary = libllamaserver.so");
+        String args = dsp.optString("args");
+        eq(args.contains("--spec-type draft-dspark"), true, "dspark: spec-type = draft-dspark");
+        eq(args.contains("--spec-draft-model {DRAFT}"), true, "dspark: drafter placeholder present");
+        eq(args.contains("--spec-draft-p-min {P_MIN}"), true, "dspark: confidence placeholder present");
+        eq(args.contains("--device HTP0"), true, "dspark: HTP0 device");
+        eq(args.contains("-ctk q8_0") && args.contains("-ctv q8_0"), true, "dspark: q8 KV");
+        // bmoe never carries a spec-type; the dspark placeholder must not leak there.
+        eq(profs.getJSONObject("bmoe").optString("args").contains("--spec-type"), false,
+                "dspark: bmoe args unaffected (own argv builder)");
+
+        // {DRAFT} substitutes the drafter path; {P_MIN} substitutes the cutoff.
+        String[] cmd = LlamaServerManager.buildCommand(
+                "/data/app/x/lib/arm64/libllamaserver.so", args,
+                "/data/data/com.dawoer.npullm/files/models/v4-flash-q4_k.gguf",
+                "0.0.0.0", 8080, 32768, "on", 4, false, 1024, 0, null, "",
+                "q8_0", "", "", "/sdcard/Download/v4-dspark-Q8_0.gguf", "0.7");
+        eq(idx(cmd, "--spec-type"), idx(cmd, "draft-dspark") - 1, "dspark: spec-type passthrough");
+        int di = idx(cmd, "--spec-draft-model");
+        eq(di > 0 && "/sdcard/Download/v4-dspark-Q8_0.gguf".equals(cmd[di + 1]), true,
+                "dspark: {DRAFT} substitutes the drafter path");
+        int pi = idx(cmd, "--spec-draft-p-min");
+        eq(pi > 0 && "0.7".equals(cmd[pi + 1]), true,
+                "dspark: {P_MIN} substitutes the confidence cutoff");
+
+        // Threshold off (empty / "0") strips the flag+value pair entirely.
+        String[] off = LlamaServerManager.buildCommand(
+                "/data/app/x/lib/arm64/libllamaserver.so", args,
+                "/data/data/com.dawoer.npullm/files/models/v4-flash-q4_k.gguf",
+                "0.0.0.0", 8080, 32768, "on", 4, false, 1024, 0, null, "",
+                "q8_0", "", "", "/sdcard/Download/v4-dspark-Q8_0.gguf", "");
+        eq(idx(off, "--spec-draft-p-min") > 0, false, "dspark: empty threshold strips --spec-draft-p-min");
+        eq(idx(off, "--spec-draft-model") > 0, true, "dspark: drafter still present when threshold off");
+        String[] off0 = LlamaServerManager.buildCommand(
+                "/data/app/x/lib/arm64/libllamaserver.so", args,
+                "/data/data/com.dawoer.npullm/files/models/v4-flash-q4_k.gguf",
+                "0.0.0.0", 8080, 32768, "on", 4, false, 1024, 0, null, "",
+                "q8_0", "", "", "/sdcard/Download/v4-dspark-Q8_0.gguf", "0");
+        eq(idx(off0, "--spec-draft-p-min") > 0, false, "dspark: 0 threshold strips too");
+        eq(idx(off0, "--spec-draft-model") > 0, true, "dspark: 0 threshold keeps drafter");
+
+        // htp profile never carries the dspark placeholders → no leak.
+        String htpArgs = profs.getJSONObject("htp").optString("args");
+        String[] hcmd = LlamaServerManager.buildCommand(
+                "/data/app/x/lib/arm64/libllamaserver.so", htpArgs,
+                "/data/data/com.dawoer.npullm/files/models/4b.gguf",
+                "0.0.0.0", 8080, 8192, "on", 4, false, 1024, 0, null, "",
+                "q8_0", "", "", "/sdcard/Download/v4-dspark-Q8_0.gguf", "0.7");
+        eq(idx(hcmd, "--spec-draft-model") > 0, false, "htp: no drafter leak into htp profile");
+        eq(idx(hcmd, "--spec-draft-p-min") > 0, false, "htp: no threshold leak into htp profile");
     }
 
     /**
@@ -2371,7 +2436,7 @@ public final class LlamaLogicTest {
 
         // ② buildCommand: profile-carried -ctk/-ctv replaced in place
         String[] c15 = LlamaServerManager.buildCommand("/x/e", HTP, MODEL, "0.0.0.0", 8080,
-                8192, "off", 4, false, 0, 0, null, null, "f16", "", "");
+                8192, "off", 4, false, 0, 0, null, null, "f16", "", "", "", "");
         eq(idx(c15, "-ctk q8_0") == -1, true, "vc119②: sentinel absent");
         eq(idx(c15, "-ctk") > 0 && "f16".equals(c15[idx(c15, "-ctk") + 1]), true,
                 "vc119②: profile --ctk replaced with f16");
@@ -2384,7 +2449,7 @@ public final class LlamaLogicTest {
         // short-form -ctk/-ctv also replaced (profiles.json uses short form)
         String[] short1 = LlamaServerManager.buildCommand("/x/e",
                 "-m {MODEL} -ctk q8_0 -ctv q8_0", MODEL, "0.0.0.0", 8080,
-                8192, "off", 4, false, 0, 0, null, null, "q4_0", "", "");
+                8192, "off", 4, false, 0, 0, null, null, "q4_0", "", "", "", "");
         eq(idx(short1, "-ctk") > 0 && "q4_0".equals(short1[idx(short1, "-ctk") + 1]), true,
                 "vc119②: short -ctk replaced");
         eq(idx(short1, "-ctv") > 0 && "q4_0".equals(short1[idx(short1, "-ctv") + 1]), true,
@@ -2392,13 +2457,13 @@ public final class LlamaLogicTest {
 
         // invalid kvSel falls back to q8_0
         String[] badKv = LlamaServerManager.buildCommand("/x/e", HTP, MODEL, "0.0.0.0", 8080,
-                8192, "off", 4, false, 0, 0, null, null, "q6_K", "", "");
+                8192, "off", 4, false, 0, 0, null, null, "q6_K", "", "", "", "");
         eq("q8_0".equals(badKv[idx(badKv, "-ctk") + 1]), true,
                 "vc119②: invalid kvSel falls back to q8_0");
 
         // profile without -ctk (cpu) gets the UI value appended
         String[] cpuAdd = LlamaServerManager.buildCommand("/x/e", CPU, MODEL, "0.0.0.0", 8080,
-                4096, "off", 4, false, 0, 0, null, null, "f16", "", "");
+                4096, "off", 4, false, 0, 0, null, null, "f16", "", "", "", "");
         eq(idx(cpuAdd, "-ctk") > 0 && "f16".equals(cpuAdd[idx(cpuAdd, "-ctk") + 1]), true,
                 "vc119②: cpu profile (no -ctk) gets UI value appended");
         eq(idx(cpuAdd, "-ctk") > idx(cpuAdd, "--threads"), true,
@@ -2432,8 +2497,8 @@ public final class LlamaLogicTest {
         String ss = new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/ServerService.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
-        eq(ss.contains("\"pubOn\", \"keyOn\", \"cliArgs\", \"kvSel\", \"pmMode\"}"), true,
-                "vc119③: REBORN_KEYS extended to 14 slots");
+        eq(ss.contains("\"pubOn\", \"keyOn\", \"cliArgs\", \"kvSel\", \"pmMode\", \"draftModel\", \"draftPMin\"}"), true,
+                "vc119③: REBORN_KEYS extended to 16 slots (vc244 adds the draft pair)");
         eq(ss.contains("kvSelOf(a), pmModeOf(a), false,"), true,
                 "vc119③: adoptOrReborn relaunch forwards both selectors");
 
@@ -2445,8 +2510,9 @@ public final class LlamaLogicTest {
 
         // ⑤ REBORN_KEYS array length contract (index-based access must not drift)
         String[] keys = {"model", "profile", "port", "ctx", "reasoning", "threads", "noKv",
-                "ubatch", "sleepIdle", "pubOn", "keyOn", "cliArgs", "kvSel", "pmMode"};
-        eq(keys.length, 14, "vc119⑤: reborn arg array stays 14 long");
+                "ubatch", "sleepIdle", "pubOn", "keyOn", "cliArgs", "kvSel", "pmMode",
+                "draftModel", "draftPMin"};
+        eq(keys.length, 16, "vc119⑤: reborn arg array stays 16 long");
 
         // ⑥ JS patch chain: patch-vc119.py exists + wired into build.sh in order
         String pj = new String(java.nio.file.Files.readAllBytes(
@@ -2578,7 +2644,7 @@ public final class LlamaLogicTest {
                 "vc121: invalid --ctk/--ctv retired from profiles.json");
         String[] c = LlamaServerManager.buildCommand("libllamaserver.so",
                 "-m {MODEL} --ctk q8_0 --ctv q8_0", "/data/data/x/m.gguf",
-                "0.0.0.0", 8080, 4096, "on", 4, false, 1024, 0, null, "", "q8_0", "", "");
+                "0.0.0.0", 8080, 4096, "on", 4, false, 1024, 0, null, "", "q8_0", "", "", "", "");
         eq(idx(c, "-ctk") > 0 && "q8_0".equals(c[idx(c, "-ctk") + 1]), true,
                 "vc121: even legacy --ctk profile input re-emitted as upstream-valid -ctk");
         eq(count(c, "--ctk") + count(c, "--ctv"), 0, "vc121: argv never carries invalid --ctk/--ctv");
@@ -4485,7 +4551,7 @@ public final class LlamaLogicTest {
             org.json.JSONObject ps = root.getJSONObject("profiles");
 
             // ---- A: every exec profile enables cache reuse by default ----
-            String[] execs = {"htp", "ocl", "cpu", "mtp"};
+            String[] execs = {"htp", "ocl", "cpu", "mtp", "dspark"};
             for (int i = 0; i < execs.length; i++) {
                 String a = ps.getJSONObject(execs[i]).getString("args");
                 eq(a.contains("--cache-reuse 256"), true,
@@ -5672,14 +5738,14 @@ public final class LlamaLogicTest {
             String htp = "--load-mode none -m {MODEL} --ctx-size 8192 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 --device HTP0";
             String[] cmd = LlamaServerManager.buildCommand("/x/libllamaserver.so", htp,
                     "/s/m.gguf", "127.0.0.1", 8080, 8192, "off", 4, false, 1024, 0,
-                    "/data/slots", "", "q4_0", "", "");
+                    "/data/slots", "", "q4_0", "", "", "", "");
             int ck = idx(cmd, "-ctk"), cv = idx(cmd, "-ctv");
             eq(ck > 0 && "q8_0".equals(cmd[ck + 1]), true, "vc179B: argv -ctk 落 q8_0（非 UI 的 q4_0）");
             eq(cv > 0 && "q8_0".equals(cmd[cv + 1]), true, "vc179B: argv -ctv 落 q8_0");
             eq(contains(cmd, "q4_0"), false, "vc179B: argv 无 q4_0 残留");
             String[] gpu = LlamaServerManager.buildCommand("/x/libllamaocl.so",
                     "--load-mode none -m {MODEL} -ctk q8_0", "/s/m.gguf", "127.0.0.1", 8080, 8192,
-                    "off", 4, false, 0, 0, "/data/slots", "", "q4_0", "", "");
+                    "off", 4, false, 0, 0, "/data/slots", "", "q4_0", "", "", "", "");
             int gk = idx(gpu, "-ctk");
             eq(gk > 0 && "q4_0".equals(gpu[gk + 1]), true, "vc179B: GPU 档不被改写");
 
@@ -7698,7 +7764,7 @@ public final class LlamaLogicTest {
         //    extraArgs wins, exactly once, host/port from the builder still last
         String[] e = LlamaServerManager.buildCommand("/x/libllamaserver.so", OCL, path,
                 "127.0.0.1", 8080, 8192, "off", 4, false, 0, 0, null,
-                "--alias extra-name --host 9.9.9.9 --port 1", "q8_0", "", "");
+                "--alias extra-name --host 9.9.9.9 --port 1", "q8_0", "", "", "", "");
         eq(count(e, "--alias"), 1, "vc224C: extraArgs --alias not duplicated");
         eq(e[idx(e, "--alias") + 1], "extra-name", "vc224C: extraArgs --alias value kept");
         eq(contains(e, "9.9.9.9"), false, "vc224C: extraArgs --host dropped (fixed tail wins)");

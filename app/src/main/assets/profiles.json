@@ -47,6 +47,20 @@
         "F16",
         "F32"
       ]
+    },
+    "dspark": {
+      "name": "NPU + DSpark (DeepSeek-V4 drafter)",
+      "binary": "libllamaserver.so",
+      "args": "-ngl 99 --load-mode none -m {MODEL} -fa on --cache-reuse 256 --parallel 1 -ctk q8_0 -ctv q8_0 --spec-type draft-dspark --spec-draft-model {DRAFT} --spec-draft-p-min {P_MIN} --device HTP0 --ctx-size 32768 --threads 4",
+      "requires": [
+        "Q4_0",
+        "Q4_1",
+        "Q8_0",
+        "IQ4_NL",
+        "MXFP4",
+        "F16",
+        "F32"
+      ]
     }
   }
 }

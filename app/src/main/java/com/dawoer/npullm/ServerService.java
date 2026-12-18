@@ -359,7 +359,8 @@ public class ServerService extends Service {
                     kvSelOf(a), pmModeOf(a), false,
                     Boolean.parseBoolean(a[9]),
                     Boolean.parseBoolean(a[10]) ? KeyStoreBox.ensureLocal(app) : null,
-                    cliArgsOf(a), "");
+                    cliArgsOf(a), "",
+                    draftModelOf(a), draftPMinOf(a));
         } else if (r == REBORN_ADOPTED) {
             android.util.Log.i("npullm", "[复活] 检测到孤儿 llama-server @:" + port + "，已重新接管");
         }
@@ -412,7 +413,7 @@ public class ServerService extends Service {
     static final String REBORN_PREFS = "reborn";
     static final String[] REBORN_KEYS = {
             "model", "profile", "port", "ctx", "reasoning", "threads", "noKv", "ubatch", "sleepIdle",
-            "pubOn", "keyOn", "cliArgs", "kvSel", "pmMode"};
+            "pubOn", "keyOn", "cliArgs", "kvSel", "pmMode", "draftModel", "draftPMin"};
 
     static boolean hasRebornArgs(Context c) {
         return c.getSharedPreferences(REBORN_PREFS, Context.MODE_PRIVATE)
@@ -422,7 +423,7 @@ public class ServerService extends Service {
     static void saveRebornArgs(Context c, String model, String profile, int port,
                                int ctx, String reasoning, int threads, boolean noKv, int ubatch,
                                int sleepIdle, boolean pubOn, boolean keyOn, String cliArgs,
-                               String kvSel, String pmMode) {
+                               String kvSel, String pmMode, String draftModel, String draftPMin) {
         c.getSharedPreferences(REBORN_PREFS, Context.MODE_PRIVATE).edit()
                 .putString(REBORN_KEYS[0], model)
                 .putString(REBORN_KEYS[1], profile)
@@ -438,6 +439,8 @@ public class ServerService extends Service {
                 .putString(REBORN_KEYS[11], cliArgs == null ? "" : cliArgs)
                 .putString(REBORN_KEYS[12], kvSel == null ? "" : kvSel)
                 .putString(REBORN_KEYS[13], pmMode == null ? "" : pmMode)
+                .putString(REBORN_KEYS[14], draftModel == null ? "" : draftModel)
+                .putString(REBORN_KEYS[15], draftPMin == null ? "" : draftPMin)
                 .apply();
     }
 
@@ -462,7 +465,9 @@ public class ServerService extends Service {
                 String.valueOf(p.getBoolean(REBORN_KEYS[10], false)),
                 p.getString(REBORN_KEYS[11], ""),
                 p.getString(REBORN_KEYS[12], ""),
-                p.getString(REBORN_KEYS[13], "")};
+                p.getString(REBORN_KEYS[13], ""),
+                p.getString(REBORN_KEYS[14], ""),
+                p.getString(REBORN_KEYS[15], "")};
     }
 
     // arg-index helpers keep adoptOrReborn readable
@@ -475,6 +480,8 @@ public class ServerService extends Service {
     private static String cliArgsOf(String[] a) { return a[11] == null ? "" : a[11]; }
     private static String kvSelOf(String[] a) { return a[12] == null ? "" : a[12]; }
     private static String pmModeOf(String[] a) { return a[13] == null ? "" : a[13]; }
+    private static String draftModelOf(String[] a) { return a[14] == null ? "" : a[14]; }
+    private static String draftPMinOf(String[] a) { return a[15] == null ? "" : a[15]; }
 
 
     private void acquireWifiLock() {

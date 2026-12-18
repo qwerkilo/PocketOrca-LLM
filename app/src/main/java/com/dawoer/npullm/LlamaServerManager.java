@@ -359,6 +359,12 @@ final class LlamaServerManager {
     /** vc242 (ticket 02): UI thinking-effort level for the server-side fallback
      *  flag (""|"off" = no --reasoning-effort; else low/medium/high/xhigh/max). */
     private volatile String lastReasoningEffort = "";
+    /** vc244 (ticket 03): DSpark drafter GGUF path ("" = not chosen). Only the
+     *  dspark profile substitutes {DRAFT}; every other profile ignores it. */
+    private volatile String lastDraftModel = "";
+    /** vc244 (ticket 03): DSpark confidence cutoff for --spec-draft-p-min
+     *  ("" or "0" = flag stripped; else a 0..1 float). */
+    private volatile String lastDraftPMin = "";
 
     /** vc119: legal GGML_HEXAGON_POWER_MODE values (llama.cpp #30423, v150). */
     static final String[] POWER_MODES = {
@@ -454,7 +460,8 @@ final class LlamaServerManager {
                             final int threads, final boolean noKvOffload, final int ubatchSize,
                             final int sleepIdleSeconds) {
         start(modelPath, profileId, newPort, ctxSize, reasoning, threads,
-                noKvOffload, ubatchSize, sleepIdleSeconds, "q8_0", "", false, false, null, null, "");
+                noKvOffload, ubatchSize, sleepIdleSeconds, "q8_0", "", false, false, null, null, "",
+                "", "");
     }
 
     synchronized void start(final String modelPath, final String profileId, final int newPort,
@@ -463,7 +470,8 @@ final class LlamaServerManager {
                             final int sleepIdleSeconds, final String kvSel,
                             final String powerMode, final boolean slotsOn,
                             final boolean publicOn, final String apiKey,
-                            final String extraArgs, final String reasoningEffort) {
+                            final String extraArgs, final String reasoningEffort,
+                            final String draftModel, final String draftPMin) {
         if (state == ST_STARTING || state == ST_RUNNING) return;
         port = newPort;
         lastProfile = profileId;
@@ -481,6 +489,10 @@ final class LlamaServerManager {
         // can append --reasoning-effort as the server-side fallback. bmoe returns
         // below and never reaches buildCommand, so it never carries the flag.
         lastReasoningEffort = (reasoningEffort == null) ? "" : reasoningEffort;
+        // vc244 (ticket 03): remember the DSpark drafter + confidence cutoff for
+        // buildCommand's {DRAFT}/{P_MIN} substitution. Same bmoe exemption.
+        lastDraftModel = (draftModel == null) ? "" : draftModel;
+        lastDraftPMin = (draftPMin == null) ? "" : draftPMin;
         // vc104: remember the key for local Java->server calls (Bearer auth)
         // and the CLI page. Never logged, never echoed into the WebView.
         lastApiKey = (apiKey == null || apiKey.isEmpty()) ? null : apiKey;
@@ -530,7 +542,18 @@ final class LlamaServerManager {
         // produces a silent CPU fallback at load; a non-MTP model under MTP
         // profile dies later with a raw engine error. Both now fail fast in
         // plain language (Ace3P 1013: user burned a session discovering this).
-        final boolean npuProfile = "htp".equals(profileId) || "mtp".equals(profileId);
+        // vc244 (ticket 03): the dspark profile needs its own drafter GGUF. Without it
+        // the --spec-draft-model placeholder would substitute an empty path and
+        // the engine would die with a raw file error, so fail fast in plain
+        // language — same shape as the mtp "not an MTP build" preflight.
+        if ("dspark".equals(profileId) && lastDraftModel.isEmpty()) {
+            logLine("[启动前检查] DSpark 档但未选择草稿模型（drafter GGUF）");
+            pushState(ST_ERROR, "DSpark 档需要草稿模型——请先在「DSpark 草稿模型」卡里选一个 drafter GGUF");
+            return;
+        }
+
+        final boolean npuProfile = "htp".equals(profileId) || "mtp".equals(profileId)
+                || "dspark".equals(profileId);
         if (npuProfile && "llama".equals(profileEngine(profileId))) {
             final String mpath2 = resolveModelPath2(modelPath);
             if (mpath2 != null) {
@@ -570,7 +593,8 @@ final class LlamaServerManager {
                 publicOn ? "0.0.0.0" : "127.0.0.1", newPort, ctxSize, reasoning,
                 threads, noKvOffload, ubatchSize, sleepIdleSeconds,
                 slotsOn ? slotsDir(ctx).getAbsolutePath() : null, extraArgs,
-                lastKvSel, lastPowerMode, lastReasoningEffort);
+                lastKvSel, lastPowerMode, lastReasoningEffort,
+                lastDraftModel, lastDraftPMin);
         // vc104: opt-in local API key — llama.cpp `--api-key KEY` (arg.cpp
         // "KEY", repeatable). Non-empty (after trim) only when the UI switch
         // is on. bmoe never reaches buildCommand (own argv builder).
@@ -607,7 +631,8 @@ final class LlamaServerManager {
             // v1.2.4: pass engine kind down — non-htp exec children must
             // never touch the Hexagon driver (S23U CPU death, see launchExec).
             // vc89: mtp 档同为 HTP 通路（--device HTP0 + draft-mtp），exec env 必须放行 NPU 枚举
-            startExec(cmd, "htp".equals(profileId) || "mtp".equals(profileId), lastPowerMode);
+            startExec(cmd, "htp".equals(profileId) || "mtp".equals(profileId)
+                    || "dspark".equals(profileId), lastPowerMode);
         }
     }
 
@@ -1208,7 +1233,7 @@ final class LlamaServerManager {
                                  int sleepIdleSeconds, String slotSavePath) {
         return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
                 threads, noKvOffload, ubatchSize, sleepIdleSeconds, slotSavePath, null,
-                "q8_0", "", "");
+                "q8_0", "", "", "", "");
     }
 
     static String[] buildCommand(String exe, String profileArgs, String modelPath,
@@ -1217,7 +1242,7 @@ final class LlamaServerManager {
                                  int sleepIdleSeconds, String slotSavePath, String extraArgs) {
         return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
                 threads, noKvOffload, ubatchSize, sleepIdleSeconds, slotSavePath, extraArgs,
-                "q8_0", "", "");
+                "q8_0", "", "", "", "");
     }
 
     /**
@@ -1232,7 +1257,8 @@ final class LlamaServerManager {
                                  String host, int port, int ctxSize, String reasoning,
                                  int threads, boolean noKvOffload, int ubatchSize,
                                  int sleepIdleSeconds, String slotSavePath, String extraArgs,
-                                 String kvSel, String powerMode, String reasoningEffort) {
+                                 String kvSel, String powerMode, String reasoningEffort,
+                                 String draftModel, String draftPMin) {
         // vc179 (issue #8): HTP has no q4_0 set_rows kernel -> force q8_0.
         kvSel = clampKvSel(kvSel, profileArgs);
         String[] base = splitArgs(profileArgs);
@@ -1244,6 +1270,25 @@ final class LlamaServerManager {
         for (int i = 0; i < base.length; i++) {
             String t = base[i];
             if ("{MODEL}".equals(t)) { cmd.add(modelPath); continue; }
+            // vc244 (ticket 03): DSpark drafter substitution — mirrors {MODEL}.
+            // The dspark profile carries "--spec-draft-model {DRAFT}"; an empty
+            // drafter (preflight blocks this for dspark, but other callers may
+            // reuse the template) drops the flag+value pair so the command never
+            // ships a dangling empty path.
+            if ("{DRAFT}".equals(t)) {
+                if (draftModel != null && !draftModel.isEmpty()) cmd.add(draftModel);
+                else if (cmd.size() > 1) cmd.remove(cmd.size() - 1);
+                continue;
+            }
+            // vc244 (ticket 03): confidence cutoff — the profile carries
+            // "--spec-draft-p-min {P_MIN}"; "" or "0" (the default, off) strips
+            // the pair, any 0..1 float is substituted verbatim.
+            if ("{P_MIN}".equals(t)) {
+                String v = draftPMin == null ? "" : draftPMin.trim();
+                if (!v.isEmpty() && !"0".equals(v)) cmd.add(v);
+                else if (cmd.size() > 1) cmd.remove(cmd.size() - 1);
+                continue;
+            }
             if (("--ctk".equals(t) || "-ctk".equals(t)) && i + 1 < base.length) {
                 hasCtk = true;
                 cmd.add("-ctk"); cmd.add(kvSel); i++; continue; // vc121: upstream-valid short flag

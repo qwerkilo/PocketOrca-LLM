@@ -356,16 +356,27 @@ public class MainActivity extends Activity {
     /* ---------- model directory browser (llama-npu.apk verified core) ---------- */
 
     void openBrowser() {
+        openBrowserFor("model");
+    }
+
+    /** vc244 (ticket 03): the DSpark drafter file needs its own picker — the
+     *  model browser is reused with a different prefs key and JS callback
+     *  (which = "model" → onModelPicked / prefs "model"; "draft" → onDraftPicked
+     *  / prefs "draft"). */
+    void openBrowserFor(String which) {
         String start = prefs.getString("dir", "/storage/emulated/0/Download");
         File d = new File(start);
         if (!d.isDirectory()) d = Environment.getExternalStorageDirectory();
-        showDir(d);
+        showDir(d, "draft".equals(which) ? "draft" : "model");
     }
 
-    private void showDir(final File dir) {
+    private void showDir(final File dir, final String which) {
         File[] fs = dir.listFiles();
         if (fs == null) {
-            evalJs("window.onModelPicked && window.onModelPicked(" + jq("{\"error\":\"无法访问: " + dir.getPath() + "\"}") + ")");
+            if ("draft".equals(which))
+                evalJs("window.onDraftPicked && window.onDraftPicked(" + jq("{\"error\":\"无法访问: " + dir.getPath() + "\"}") + ")");
+            else
+                evalJs("window.onModelPicked && window.onModelPicked(" + jq("{\"error\":\"无法访问: " + dir.getPath() + "\"}") + ")");
             return;
         }
         ArrayList<File> files = new ArrayList<>();
@@ -392,10 +403,15 @@ public class MainActivity extends Activity {
                 File f = files.get(w);
                 if (f.isDirectory()) {
                     prefs.edit().putString("dir", f.getPath()).apply();
-                    showDir(f);
+                    showDir(f, which);
                 } else {
-                    prefs.edit().putString("model", f.getPath()).apply();
-                    evalJs("window.onModelPicked && window.onModelPicked(" + fileJson(f) + ")");
+                    if ("draft".equals(which)) {
+                        prefs.edit().putString("draft", f.getPath()).apply();
+                        evalJs("window.onDraftPicked && window.onDraftPicked(" + fileJson(f) + ")");
+                    } else {
+                        prefs.edit().putString("model", f.getPath()).apply();
+                        evalJs("window.onModelPicked && window.onModelPicked(" + fileJson(f) + ")");
+                    }
                 }
             })
             .setNegativeButton("关闭", null)
@@ -1691,6 +1707,14 @@ public class MainActivity extends Activity {
             a.runOnUiThread(() -> a.openBrowser());
         }
 
+        /** vc244 (ticket 03): pick the DSpark drafter GGUF (same browser, draft slot). */
+        @JavascriptInterface
+        public void pickDraft() {
+            MainActivity a = act.get();
+            if (a == null) return;
+            a.runOnUiThread(() -> a.openBrowserFor("draft"));
+        }
+
         /* ---------- vc105: MoE detection (service-page engine form) ---------- */
 
         /** GGUF header probe for the service page: {"ok":true,"moe":bool} when
@@ -1721,6 +1745,17 @@ public class MainActivity extends Activity {
             return f.canRead() ? fileJson(f) : "";
         }
 
+        /** vc244 (ticket 03): last selected DSpark drafter as JSON ("" if none). */
+        @JavascriptInterface
+        public String lastDraftJson() {
+            MainActivity a = act.get();
+            if (a == null) return "";
+            String p = a.prefs.getString("draft", "");
+            if (p.isEmpty()) return "";
+            File f = new File(p);
+            return f.canRead() ? fileJson(f) : "";
+        }
+
         @JavascriptInterface
         public String startServer(final String modelPath, final String profileId, final int port,
                                   final int ctxSize, final String reasoning,
@@ -1729,7 +1764,8 @@ public class MainActivity extends Activity {
                                   final boolean slotsOn,
                                   final boolean publicOn, final boolean keyOn,
                                   final String kvSel, final String powerMode,
-                                  final String extraArgs, final String reasoningEffort) {
+                                  final String extraArgs, final String reasoningEffort,
+                                  final String draftModel, final String draftPMin) {
             MainActivity a = act.get();
             if (a == null || a.server == null) return "{\"ok\":false}";
             // vc104: the local key is auto-generated and Keystore-sealed in a
@@ -1744,12 +1780,15 @@ public class MainActivity extends Activity {
             ServerService.saveRebornArgs(a.getApplicationContext(), modelPath, profileId,
                     port, ctxSize, reasoning, threads, noKvOffload, ubatchSize, sleepIdleSeconds,
                     publicOn, keyOn, kvSel == null ? "" : kvSel,
-                    powerMode == null ? "" : powerMode, extraArgs);
+                    powerMode == null ? "" : powerMode, extraArgs,
+                    draftModel == null ? "" : draftModel,
+                    draftPMin == null ? "" : draftPMin);
             new Thread(() -> {
                 a.server.start(modelPath, profileId, port, ctxSize, reasoning,
                         threads, noKvOffload, ubatchSize, sleepIdleSeconds, kvSel, powerMode,
                         slotsOn,
-                        publicOn, apiKey, extraArgs, reasoningEffort);
+                        publicOn, apiKey, extraArgs, reasoningEffort,
+                        draftModel, draftPMin);
                 // T5: promote to foreground service while running
                 ServerService.start(a.getApplicationContext());
             }, "bridge-start").start();

@@ -4,12 +4,21 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** in progress（vc244 已构建/verify/gate/repro 全绿，待真机装机验收）
 
-- [ ] 新 `dspark` profile 对标现有 `mtp` 投机解码档：`--spec-type draft-dspark --spec-draft-model {DRAFT} --spec-draft-p-min <阈值>`
-- [ ] 命令构建器代入 `{DRAFT}`（镜像 `{MODEL}` 代入）；drafter 路径持久化
-- [ ] drafter 文件选择 UI 镜像模型文件选择（用户指向 GGUF，不自动下载）
-- [ ] 置信度阈值 `--spec-draft-p-min` 默认关闭（0/不设）——fork 对无置信度头的 drafter 在非零阈值下报错；阈值作为用户可配置项
-- [ ] LogicGate 锁契约：dspark profile 参数、`{DRAFT}` 代入、阈值默认关、bmoe/其它档不受影响；全绿
-- [ ] 构建（VC 递增）+ `fork-verify.sh`（VERIFY_OK）+ `test-fork-gate.sh`（GATE_TEST_OK）+ 复现构建 sha 一致
+- [x] 新 `dspark` profile 对标现有 `mtp` 投机解码档：`--spec-type draft-dspark --spec-draft-model {DRAFT} --spec-draft-p-min <阈值>`
+- [x] 命令构建器代入 `{DRAFT}`（镜像 `{MODEL}` 代入）；drafter 路径由桥持久化（`lastDraftModel`）
+- [x] drafter 文件选择 UI 镜像模型文件选择（用户指向 GGUF，不自动下载）
+- [x] 置信度阈值 `--spec-draft-p-min` 默认关闭（空/0 时整对 flag+值剔除）；阈值作为用户可配置项（`#draftPMin`，持久化 `npullmDraftPMin`）
+- [x] LogicGate 锁契约：dspark profile 参数、`{DRAFT}`/`{P_MIN}` 代入、阈值默认关、bmoe/其它档不受影响；全绿（`testVc244Dspark` 16 断言，双接线）
+- [x] 构建（VC 递增）+ `fork-verify.sh`（VERIFY_OK）+ `test-fork-gate.sh`（GATE_TEST_OK）+ 复现构建 sha 一致
 - [ ] 真机装机成功、无崩溃，引擎日志 `[cmd]` 行核对 `--spec-type draft-dspark --spec-draft-model` 生效
+## 真机装机验收（vc244，pending）
+
+产物 `build/fork/PocketOrca-LLM-v1.5.5-fork-vc244.apk`（sha256 `5aba0136c42b01c895bbf42f25d7e93fbea39d202d19b8e74db539add8eac24b`，连跑两次一致）。
+
+- [ ] 装到真机，`dspark` 档可见、选中后 `#draftCard` 出现
+- [ ] 指向一个 drafter GGUF（如 `v4-dspark-Q8_0.gguf`）→ 名称/大小显示
+- [ ] 启动 → 引擎日志 `[cmd]` 行含 `--spec-type draft-dspark --spec-draft-model <drafter>`；不设阈值时**无** `--spec-draft-p-min`
+- [ ] 阈值填 `0.7` 再启动 → `[cmd]` 含 `--spec-draft-p-min 0.7`
+- [ ] 无崩溃；其它档（htp/mtp）启动命令不含 drafter 相关 flag

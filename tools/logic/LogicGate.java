@@ -62,6 +62,7 @@ public final class LogicGate {
         run("testVc240CleanQuery", () -> LlamaLogicTest.testVc240CleanQuery());
         run("testVc242ReasoningEffort", () -> LlamaLogicTest.testVc242ReasoningEffort());
         run("testVc243EffortClamp", () -> LlamaLogicTest.testVc243EffortClamp());
+        run("testVc244Dspark", () -> LlamaLogicTest.testVc244Dspark());
         System.out.println("\nLOGIC_GATE_RESULT: " + LlamaLogicTest.pass + " passed, "
                 + LlamaLogicTest.fail + " failed");
         if (LlamaLogicTest.fail > 0) System.exit(1);
