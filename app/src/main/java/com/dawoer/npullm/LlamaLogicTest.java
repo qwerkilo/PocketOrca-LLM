@@ -156,6 +156,7 @@ public final class LlamaLogicTest {
         testVc243EffortClamp();
         testVc244Dspark();
         testVc245UrlScheme();
+        testVc246SecurityContracts();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1148,6 +1149,209 @@ public final class LlamaLogicTest {
                 "vc245: null verdict = early exit (no navigation, no toast)");
         eq(body.contains("Uri.parse(safe)"), true,
                 "vc245: the Intent is built from the sanitized url, not the raw one");
+    }
+
+    /**
+     * ticket 03：安全契约断言四连 —— 桥契约 / XSS 守卫 / argv 形态 / 导出组件白名单。
+     *
+     * 与其余 testVcNNN 同款：读源码字符串做契约锁定，非运行时打桩。
+     *
+     *  A. 桥契约双锁。JS 侧两种调用形态都算：bridge("name",...) 与 index.html 内联的
+     *     AndroidBridge.name()。向前锁：每个 JS 调用名必须是 native @JavascriptInterface
+     *     方法（bridge() 对不存在的名字静默返回 ""，无异常无提示——这是唯一的坏名检测口）。
+     *     向后锁：每个 native 方法要么被 JS 调、要么在显式白名单（死接口不积累）。白名单两条
+     *     理由：6 个经压缩别名转发（MCP/outbox 模块的 t()/e() 内部即 bridge，非字面调用）；
+     *     14 个在 app.js + index.html 零引用（死接口，待接线或删除，勿再新增）。
+     *  B. XSS 守卫。fork 追加代码 = app.js 第 1 行（上游压缩块，不可归咎、不能纳入断言）
+     *     之后的所有可读行。innerHTML 直插 ≤ 白名单 2 处，均属 cmdPreview 的 [cmd] 日志行
+     *     预览（ADR-0007）：一处 esc() 转义后仅加两个固定 &lt;span&gt; 标签，一处清空赋值。
+     *     mdRenderInto 渲染器 IIFE（el/link/inline/block/mdRenderInto 整段）内 innerHTML = 0
+     *     ——模型输出不可信，禁直插；createElement &gt; 0（自包含 DOM 安全渲染，记忆 #549）。
+     *     注意：app.js 实际 188 行（末行是无尾随换行的 mdRenderInto 渲染器 IIFE），AGENTS.md
+     *     写的「第 2-187 行」差一行——切片取「第 1 行之后的所有行」，否则渲染器不在切片内、
+     *     下面这条断言会空转。
+     *  C. argv/exec 形态。生产 Java 源码（排除 LlamaLogicTest 自身，它含测试用 ProcessBuilder）
+     *     无 Runtime.exec 单参 String 形式（无 shell 解析注入面）；命令路径用 ProcessBuilder
+     *     （出现 &gt; 0，且无 new ProcessBuilder("literal") 单参字符串形式）。
+     *  D. 导出组件白名单。AndroidManifest.xml 中 exported="true" 的组件简单类名集合恰等于
+     *     {MainActivity, NotificationCollector, ShizukuProvider}；新增一个 exported 组件即红。
+     */
+    static void testVc246SecurityContracts() throws Exception {
+        System.out.println("== vc246: security contracts (bridge / XSS / argv / exported) ==");
+        String js  = readFile("app/src/main/assets/app.js");
+        String ih  = readFile("app/src/main/assets/index.html");
+        String ma  = readFile("app/src/main/java/com/dawoer/npullm/MainActivity.java");
+        String man = readFile("app/src/main/AndroidManifest.xml");
+
+        // ---- A. 桥契约双锁 ----
+        java.util.Set<String> jsCalled = new java.util.TreeSet<>();
+        jsCalled.addAll(extractBridgeNames(js));
+        jsCalled.addAll(extractBridgeNames(ih));
+        jsCalled.addAll(extractAndroidBridgeCalls(js));
+        jsCalled.addAll(extractAndroidBridgeCalls(ih));
+        java.util.Set<String> nativeM = extractNativeMethods(ma);
+        System.out.println("  bridge: JS-called=" + jsCalled.size() + " native=" + nativeM.size());
+
+        // A1 forward: 每个 JS 调用名都必须是 native @JavascriptInterface 方法
+        java.util.Set<String> missing = new java.util.TreeSet<>(jsCalled);
+        missing.removeAll(nativeM);
+        eq(missing.isEmpty(), true,
+                "vc246A: JS bridge call names all exist natively (missing=" + missing + ")");
+
+        // A2 reverse: 每个 native 方法要么被 JS 调、要么在白名单
+        java.util.Set<String> uncalled = new java.util.TreeSet<>(nativeM);
+        uncalled.removeAll(jsCalled);
+        java.util.Set<String> whitelist = new java.util.HashSet<>(java.util.Arrays.asList(
+                // 经压缩别名转发：MCP/outbox 模块里 t()/e() 的定义体即 bridge(e)，
+                // 故不是字面 bridge("...") 调用，但确实在被调
+                "mcpOutboxClear", "mcpOutboxSet", "mcpOutboxTest",
+                "notifPipePush", "notifPipeSet", "notifPipeStatus",
+                // app.js + index.html 零引用 = 死接口（待接线或删除；白名单固定，新增即红）
+                "bmoeChatStart", "chatAttach", "chatMultimodalSupported", "chatNewChat",
+                "chatSlotDetach", "chatSlotPick", "chatSlotsSupported", "notifPerm",
+                "speechPkgStatus", "speechPortGet", "speechPortSet", "speechVoices",
+                "wsPortGet", "wsVersion"));
+        java.util.Set<String> zombie = new java.util.TreeSet<>(uncalled);
+        zombie.removeAll(whitelist);
+        eq(zombie.isEmpty(), true,
+                "vc246A: no dead @JavascriptInterface outside the whitelist (zombie=" + zombie + ")");
+        System.out.println("  bridge: uncalled-by-direct-form=" + uncalled.size()
+                + " (whitelisted; reasons in javadoc)");
+
+        // ---- B. XSS 守卫 ----
+        // fork 追加代码 = 第 1 行之后的所有行（app.js 实为 188 行，末行即渲染器 IIFE）
+        String[] jsLines = js.split("\n", -1);
+        StringBuilder forkSb = new StringBuilder();
+        for (int i = 1; i < jsLines.length; i++) {
+            if (i > 1) forkSb.append('\n');
+            forkSb.append(jsLines[i]);
+        }
+        String fork = forkSb.toString();
+        int forkInner = countOccurrences(fork, "innerHTML");
+        eq(forkInner <= 2, true,
+                "vc246B: fork innerHTML within whitelist 2 (got " + forkInner + ")");
+        System.out.println("  xss: fork innerHTML=" + forkInner
+                + " (whitelist 2: [cmd] preview escaped + reset-to-empty)");
+
+        // mdRenderInto 渲染器 IIFE：el/link/inline/block/mdRenderInto 整段，必须 DOM 安全
+        int mi = fork.indexOf("window.mdRenderInto=function");
+        eq(mi >= 0, true, "vc246B: mdRenderInto renderer resident in fork code");
+        String iife = "";
+        if (mi >= 0) {
+            int start = fork.lastIndexOf("(function(){", mi);
+            if (start >= 0) {
+                int depth = 0, end = -1;
+                for (int i = start; i < fork.length(); i++) {
+                    char c = fork.charAt(i);
+                    if (c == '{') depth++;
+                    else if (c == '}') { depth--; if (depth == 0) { end = i; break; } }
+                }
+                if (end >= 0) iife = fork.substring(start, end + 1);
+            }
+        }
+        eq(iife.contains("window.mdRenderInto=function"), true,
+                "vc246B: captured region really contains the mdRenderInto definition");
+        eq(countOccurrences(iife, "innerHTML"), 0,
+                "vc246B: mdRenderInto renderer never uses innerHTML");
+        eq(countOccurrences(fork, "createElement") > 0, true,
+                "vc246B: fork builds DOM via createElement (self-contained safe renderer)");
+
+        // ---- C. argv/exec 形态 ----
+        java.util.List<java.io.File> jfiles = new java.util.ArrayList<>();
+        collectJava(new java.io.File("app/src/main/java"), jfiles);
+        int execTotal = 0, execStr = 0, pbTotal = 0, pbStr = 0, jcount = 0;
+        for (java.io.File f : jfiles) {
+            // LlamaLogicTest 自身含测试用 ProcessBuilder，非生产路径
+            if (f.getName().equals("LlamaLogicTest.java")) continue;
+            jcount++;
+            String src = readFile(f.getPath());
+            execTotal += countOccurrences(src, "Runtime.exec(");
+            execStr   += countOccurrences(src, "Runtime.exec(\"");
+            pbTotal   += countOccurrences(src, "new ProcessBuilder(");
+            pbStr     += countOccurrences(src, "new ProcessBuilder(\"");
+        }
+        eq(execTotal, 0, "vc246C: no Runtime.exec in production Java");
+        eq(execStr, 0, "vc246C: no Runtime.exec(single-arg String) form");
+        eq(pbTotal > 0, true, "vc246C: command path uses ProcessBuilder (count=" + pbTotal + ")");
+        eq(pbStr, 0, "vc246C: no new ProcessBuilder(\"literal\") single-arg string form");
+        System.out.println("  argv: prod-java=" + jcount + " Runtime.exec=" + execTotal
+                + " ProcessBuilder=" + pbTotal + " pbStr=" + pbStr);
+
+        // ---- D. 导出组件白名单 ----
+        java.util.Set<String> exported = extractExportedSimpleNames(man);
+        java.util.Set<String> exportWhitelist = new java.util.LinkedHashSet<>(
+                java.util.Arrays.asList("MainActivity", "NotificationCollector", "ShizukuProvider"));
+        eq(exported.equals(exportWhitelist), true,
+                "vc246D: exported=\"true\" components == {MainActivity, NotificationCollector, ShizukuProvider} (got=" + exported + ")");
+        System.out.println("  exported: " + exported);
+    }
+
+    /** ticket 03: read a repo file as UTF-8 (the gate runs from the repo root). */
+    static String readFile(String path) throws Exception {
+        return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)), "UTF-8");
+    }
+
+    /** ticket 03: bridge("name") literal call names. */
+    static java.util.Set<String> extractBridgeNames(String src) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("bridge\\(\\s*\"([A-Za-z0-9_]+)\"").matcher(src);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
+    /** ticket 03: AndroidBridge.name( direct object calls (index.html inline handlers). */
+    static java.util.Set<String> extractAndroidBridgeCalls(String src) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("AndroidBridge\\.([A-Za-z0-9_]+)\\s*\\(").matcher(src);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
+    /** ticket 03: @JavascriptInterface annotated public method names (the native bridge surface). */
+    static java.util.Set<String> extractNativeMethods(String ma) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "@JavascriptInterface\\s+(?:public\\s+|private\\s+|protected\\s+|static\\s+"
+                        + "|synchronized\\s+|final\\s+)*[\\w<>\\[\\],. ]+\\s+(\\w+)\\s*\\(").matcher(ma);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
+    /** ticket 03: simple class names of exported="true" components (leading-dot resolved). */
+    static java.util.Set<String> extractExportedSimpleNames(String manifest) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        String pkg = "";
+        java.util.regex.Matcher pm = java.util.regex.Pattern
+                .compile("package=\"([^\"]+)\"").matcher(manifest);
+        if (pm.find()) pkg = pm.group(1);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<(?:activity|service|receiver|provider)\\b[^>]*>",
+                java.util.regex.Pattern.DOTALL).matcher(manifest);
+        while (m.find()) {
+            String tag = m.group(0);
+            java.util.regex.Matcher nm = java.util.regex.Pattern
+                    .compile("android:name=\"([^\"]+)\"").matcher(tag);
+            java.util.regex.Matcher ex = java.util.regex.Pattern
+                    .compile("android:exported=\"([^\"]+)\"").matcher(tag);
+            if (nm.find() && ex.find() && "true".equals(ex.group(1))) {
+                String name = nm.group(1);
+                if (name.startsWith(".")) name = pkg + name;
+                out.add(name.substring(name.lastIndexOf('.') + 1));
+            }
+        }
+        return out;
+    }
+
+    /** ticket 03: collect .java files under a directory (recursive). */
+    static void collectJava(java.io.File dir, java.util.List<java.io.File> acc) {
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (java.io.File k : kids) {
+            if (k.isDirectory()) collectJava(k, acc);
+            else if (k.getName().endsWith(".java")) acc.add(k);
+        }
     }
 
     /**

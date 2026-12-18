@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] 桥契约双锁断言（JS 调用名 ⊆ native 方法集、native 方法集 ⊆ JS 调用名 ∪ 白名单）
-- [ ] XSS 守卫断言（innerHTML 直插 ≤1、mdRenderInto 段落 0 直插、createElement>0）
-- [ ] argv 形态断言（无单参 exec、LLM 路径全 ProcessBuilder 数组）
-- [ ] 导出组件白名单断言（仅 3 个 exported="true"）
-- [ ] 全部双接线进逻辑门、逻辑门全绿、断言数同步进 CONTEXT.md
+- [x] 桥契约双锁断言（JS 调用名 ⊆ native 方法集、native 方法集 ⊆ JS 调用名 ∪ 白名单）
+- [x] XSS 守卫断言（innerHTML 直插 ≤2、mdRenderInto 段落 0 直插、createElement>0）
+- [x] argv 形态断言（无单参 exec、LLM 路径全 ProcessBuilder 数组）
+- [x] 导出组件白名单断言（仅 3 个 exported="true"）
+- [x] 全部双接线进逻辑门、逻辑门全绿、断言数同步进 CONTEXT.md
 
