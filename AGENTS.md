@@ -4,7 +4,7 @@
 
 - 查架构、符号、调用路径、「X 在哪」先用 CodeGraph：MCP 工具 `codegraph_explore`，或 shell `codegraph explore "<符号或问题>"`、`codegraph node <符号|路径>`（源码+调用者）、`codegraph callers|callees|impact <符号>`。
 - CodeGraph 返回的源码可直接当已读用；只用 grep/Read 补它没覆盖的（配置、文档、`.sh`、具体细节）。
-- `app/src/main/assets/app.js` 是 151 KB 的单行压缩产物，`grep`/`Read` 会整行吐出；需要看片段用 python 切片或 `grep -o`，改动用精确字符串替换。
+- `app/src/main/assets/app.js` 是 187 行 / 175 KB 压缩产物：第 1 行 ≈135 KB 是上游压缩块，第 2–187 行 ≈15.7 KB 是可读的 fork 追加代码（IIFE + I18N 词典）。`grep`/`Read` 第 1 行会整行吐出；需要看片段用 python 切片或 `grep -o`，改动用精确字符串替换。
 - `.codegraph/` 是本地索引数据，不入库；不需要再 `codegraph init`。
 
 ## Fork 上下文（v1.5.5）
@@ -16,7 +16,7 @@
 
 ## 代码地图与约定
 
-- UI 是纯 WebView：`app/src/main/assets/index.html`（标记+CSS，约 1485 行，11 个 `page*` 页面）+ `app/src/main/assets/app.js`（压缩单行；含 I18N 字典——`zh-TW`/`en` 翻译表，`zh-CN` 空表走原文——与 `bridge(...)` 调用）；原生接口是 `MainActivity.onCreate` 注册的 `@JavascriptInterface` `AndroidBridge`。
+- UI 是纯 WebView：`app/src/main/assets/index.html`（标记+CSS，约 1485 行，11 个 `page*` 页面）+ `app/src/main/assets/app.js`（第 1 行 ≈135 KB 上游压缩块 + 第 2–187 行 ≈15.7 KB 可读 fork 代码；含 I18N 字典——`zh-TW`/`en` 翻译表，`zh-CN` 空表走原文——与 `bridge(...)` 调用）；原生接口是 `MainActivity.onCreate` 注册的 `@JavascriptInterface` `AndroidBridge`。
 - UI 硬规则见 ADR-0007：保留全部已有 id/class；不引网络字体/第三方库/WebGL/Canvas；每个 `var(--x)` 必须在 `<style>` 定义；360px 起可用、深浅双主题、触控 ≥44px、`prefers-reduced-motion`；红只用于停止/错误、渐变只给唯一主 CTA；命令预览只显示日志里真实 `[cmd]` 行。
 - 无 Gradle；构建链是手写 `aapt2 + d8 + apksigner`。版本号单一来源在 `scripts/fork-build.sh` 顶部 `VC`/`VN`（`--version-code`/`--version-name` 在 aapt2 link 注入，`index.html` 的 `verLine` 与 `app.js` 的 `APP_VER` 也被注入）。上游 `scripts/build.sh` 不可直接跑通；本 fork 用 `scripts/fork-build.sh`。本机是 ARM：aapt2/zipalign 经 box64 跑（`nftw` 警告无害），d8 用 `bash $BT/d8.x86_64`；`chmod +x` 在 sdcard 不生效，一律 `bash scripts/...` 调用。
 - 原生进程：主进程之外有 `:tts`、`:asr`、`:mcp`（见 `AndroidManifest.xml`）；服务端口：推理 8080、搜索 8081、RAG 8082、TTS 8084、ASR 8085。

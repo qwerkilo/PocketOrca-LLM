@@ -28,9 +28,26 @@ _Avoid_: draft model、草稿机
 DeepSeek-V4 的半自回归并行草稿模型 + 置信度校验的投机解码方案。
 _Avoid_: ds-parks、dsparc
 
+**逻辑门**:
+fork 构建内嵌的 PC-JVM 断言集（`LogicGate` + `LlamaLogicTest`）：只执行硬编码 `run()` 列表里的方法，任一失败即 FORK_BUILD_FAIL。不是 JUnit。
+_Avoid_: 单元测试框架、测试框架
+
+**双接线**:
+新逻辑测试必须同时进 `LlamaLogicTest.main()` 序列与 `LogicGate` 的 `run()` 列表，否则在构建门里静默不跑。
+_Avoid_: 注册、登记、接线（单指一处）
+
+**漏接线**:
+只接进 `main()` 却未进 `LogicGate` `run()` 列表的 `testVcNNN`，构建门实际不执行、计数不变、误判通过。
+_Avoid_: 跳过、禁用
+
+**测试缝**:
+一条可重复运行的验证入口（逻辑门 / Playwright 行为测试 / 站点审计 / 产物校验门 / 视觉截图）。不是单个测试用例。
+_Avoid_: 测试用例、测试脚本、测试套件
+
 ## Pointers
 
 - `CONTEXT.md` — 当前状态与文档地图
-- `docs/adr/` — 锁定的决策（0001–0006 本次同步；0007 重录的玻璃终端 UI 规则；0008 保持内嵌 fork 不升上游 llama.cpp）
+- `docs/adr/` — 锁定的决策（0001–0006 本次同步；0007 重录的玻璃终端 UI 规则；0008 保持内嵌 fork 不升上游 llama.cpp；0009 openUrl 只放行 http(s)）
 - `docs/upstream-sync-v155-design.md` — 本次 v1.5.5 同步的完整设计
 - `docs/reasoning-strength-dspark-design.md` — 思考强度 / DSpark / llama.cpp 版本的定稿设计
+- `docs/testing-quality-system-design.md` — 测试用例体系补全与质量工具选型的定稿设计

@@ -44,9 +44,18 @@
 1. 行为修复点名与构建工具链（混合整包构建脚本、外部编译依赖、自建 keystore）→ 出第一个可装 APK → 装机确认。
 2. C 玻璃终端 UI 系统全站重建（先出原型评审，再逐页验收，覆盖 v1.5.5 的 11 个页面）→ 再出包 → 装机确认。
 
+## 测试体系（设计定稿 2026-12-18，详见 `docs/testing-quality-system-design.md`）
+
+- **既有测试缝**：逻辑门（`LlamaLogicTest` 128 方法 / LogicGate run 35）、4 条 Playwright 行为缝（chat-reasoning 38 / chat-md 27 / chat-search 23 / chat-refs 28 = 116 断言）、`site-audit` 66 组合、`i18n-audit`、`fork-verify` 校验门、`test-fork-gate` 门自测（正反两向）、6 条 `*-shot` 视觉证据、`tools/gadget/` Frida 真机验收。**除逻辑门与校验门外，其余全靠手动跑**。
+- **双接线完整性 35/128（27%）**：`main()` 接线完整、`LogicGate` 只 run 35 个且不调 `main()` → 93 个在构建门里静默不跑；其中 76 个引用仓库缺失文件（排除有意），**17 个只读仓内文件、本可跑却漏接线**（`testVc101MicPermission` 权限类、`testVc166` 66 断言数据面最重）。**待办**：接上这 17 个 + 加「漏接线检测」门（main() 名单与 run() 名单差集非空即失败）。
+- **缺口优先级（已定）**：先补安全面 ① Android 运行时权限 ② JS bridge 滥用面 ③ 导出组件/file URI（三项完全无覆盖）；随后 ④ 引擎崩溃/服务重启 ⑤ 网络 4xx/5xx/流中断 ⑥ 持久化/序列化行为 ⑦ 边界。权限与安全用**静态+逻辑门为主、Playwright 模拟拒绝路径**（无 Gradle/AndroidX runner；真机行为靠装机验收）。
+- **openUrl 白名单**（ADR-0009）：`Vc131.openUrl` 无 scheme 白名单、入口是模型输出与 SERP URL（攻击者可控）→ 抽纯 JVM 可测 `sanitizeOpenUrl`（只放行 `^https?://`）+ 红测试先行。
+- **聚合门**：新建 `scripts/qa-gate.sh` 串行聚合 7 项（逻辑门 / fork-verify / test-fork-gate / 4 条 Playwright / site-audit / i18n-audit / shellcheck），任一非 0 失败；**独立运行、出包后装机前跑**（不阻塞 fork-build 出包）。**质量报告**收录 8 项指标：逻辑门断言、JS 断言 116、site-audit HARD/SOFT、i18n 缺键、APK sha、shellcheck、校验门/门自测标记、漏接线数。
+- **工具选型结论**：CRaP 用零依赖代理指标（判定点密度 + JS 断言数，目标 10）；单元测试 / Gherkin / 变异测试 / JS 覆盖率 / eslint / android lint 均不必要或不可用（逻辑门与 `test-fork-gate` 已是 JUnit/Gherkin/变异测试的等价物，`build-tools` 无 lint 二进制，app.js 第 1 行压缩块毁掉覆盖率粒度）；**不做密钥扫描**（用户决定）。
+
 ## 代码地图
 
 - `app/src/main/java/com/dawoer/npullm/` — Android 源码（115 个 Java 文件）：`MainActivity`、`LlamaServerManager`、`search/`、`rag/` 等。
-- `app/src/main/assets/` — `index.html`（110 KB）、`app.js`（151 KB，构建后的单行资产）、`engines.json`、`profiles.json`；与官方 APK 逐字节一致。
+- `app/src/main/assets/` — `index.html`（110 KB）、`app.js`（187 行：第 1 行 ≈135 KB 上游压缩块 + 第 2–187 行 ≈15.7 KB 可读 fork 代码）、`engines.json`、`profiles.json`；与官方 APK 逐字节一致。
 - `scripts/` — 上游作者的构建/校验脚本（`build.sh`、`build-verify.sh`）硬编码作者机器路径，**不可直接跑**；本 fork 的构建用 `scripts/fork-build.sh`、校验门 `scripts/fork-verify.sh`、门自测 `scripts/test-fork-gate.sh`（见 [`docs/fork-build.md`](./docs/fork-build.md)）。`tools/strip-methodparameters.py` 在 dex 前清理 javac 21 内部类构造器的 `MethodParameters`。
 - `docs/` — 上游发布说明、用户指南、领域文档约定（`docs/agents/`）。
