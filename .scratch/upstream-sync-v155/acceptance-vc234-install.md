@@ -69,3 +69,23 @@ appShell-only → 界面证据由用户目视确认。重点验证联网搜索�
 - [ ] 全站不变项：11 页正常、浅/深主题、思考折叠、Markdown 渲染不受影响
 
 <!-- 用户目视结论填入下方后关闭 -->
+
+## vc240（联网搜索「对话框架」剥离：Bing CN 可答）装机（2026-12-18，同日）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc240.apk`，128,865,644 字节，sha256 `7095955889c55e2c279ea35b5b8c98a60f68a9b6dcb0a263bd28dbc1fe3e9b44`（连跑两次一致） |
+| 逻辑门 | `LOGIC_GATE_RESULT: 309 passed, 0 failed`（新增 testVc240CleanQuery 14 断言，双接线 LogicGate） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true / 0 issues** |
+| 装机 | NP MCP `np_apk_install` 系统框派发后用户屏幕上未显示（dialogPending、107s→124s 无确认；同 vc237 的 MIUI 安装框可见性坑）→ 用户选择**手动安装**：文件管理器点 `/sdcard/Download/PocketOrca-LLM/build/fork/PocketOrca-LLM-v1.5.5-fork-vc240.apk`（覆盖 vc239、同证书、不清数据） |
+| 启动 | `np_apk_runtime_report` **versionCode 240、versionName 1.5.5、crashDetected=false**；`np_device_crash_report` **DropBox 0 条** |
+| 界面验收 | **用户目视确认：联网搜索恢复正常**——用真实对话式问题（如「你知道假面骑士利维斯吗」）跑一轮，参考文献正常挂到答案后、不再落「联网搜索完成，没有匹配结果」/「baidu: parse」。Bing CN 现在能答，百度仍被 WAF 概率拦截（外部反爬）但不再拖垮结果。 |
+
+## 界面验收（vc240 联网搜索，human handover）
+
+appShell-only → 界面证据由用户目视确认。重点验证联网搜索（Chat 页开联网 + 至少一个引擎，尤其对话式问句）：
+- [x] 对话式问句（如「你知道假面骑士利维斯吗」）→ 参考文献正常返回（用户确认「有联网搜索的结果了，正常了」）
+- [x] 无崩溃：crashDetected=false、DropBox 0
+- [ ] 其余不变项抽查：11 页正常、浅/深主题、思考折叠、Markdown 渲染、其余引擎（SearXNG 填可达地址）
+
+<!-- 用户已确认主要项；次要抽查项待用户补确认后关闭 -->
