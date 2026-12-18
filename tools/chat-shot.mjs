@@ -26,9 +26,13 @@ await page.evaluate(() => {
   const T = (typeof window.T === "function") ? window.T : (x) => x;
   window.chatAddBubble("user", "什么是 NPU？它和 GPU 有什么区别？");
   const ui = window.chatStreamBubble();
-  ui.think.style.display = "block";
-  ui.think.classList.add("open");
-  ui.think.textContent = "思考中… 128 字";
+  window._chatUI = ui; // onChatReasoning reads _chatUI
+  // stream real reasoning through the actual handler (fix: thinking content now
+  // renders into the .think block instead of only a "思考中… N 字" counter)
+  window.onChatReasoning("用户问的是 NPU 与 GPU 的区别。核心：NPU 面向神经网络矩阵运算、");
+  window.onChatReasoning("低功耗高吞吐；GPU 面向并行渲染与通用计算。NPU 在手机上承担本地大模型推理；");
+  window.onChatReasoning("GPU 侧重图形与可并行负载。");
+  ui.think.classList.add("open"); // tap-to-expand state, readable evidence
   ui.body.textContent =
     "NPU（Neural Processing Unit）是专为神经网络计算设计的处理器，" +
     "负责低功耗高吞吐的矩阵运算。它在手机上的角色是分担 CPU/GPU 的推理负载，" +
