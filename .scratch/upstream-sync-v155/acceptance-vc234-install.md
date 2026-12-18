@@ -36,3 +36,14 @@ appShell-only → logcat 被 uid 隔离、无法截图/UI/DropBox 抓取，界�
 - [ ] 全站不变项：墨灰+单绿、11 页正常、浅/深主题
 
 <!-- 用户目视结论填入下方后关闭 -->
+
+## vc235（chat Markdown 渲染 + 搜索失败持久提示）装机（2026-12-18，同日）
+
+| 项 | 值 |
+|---|---|
+| APK | `/sdcard/Download/PocketOrca-LLM/build/fork/PocketOrca-LLM-v1.5.5-fork-vc235.apk` |
+| sha256 | `c00a5fd226c575704e06783c012aa88e0d46611a5369a927ecd7bd83e082eddb`（构建两次一致） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true / 0 issues**（mode=auto；dex2oat 因无 Root/Shizuku 跳过，gate-only） |
+| 装机 | `np_apk_install`（confirm=true）→ **versionCode 235**、`installMode=update`（覆盖 vc234，同证书 certSha `de9cee63…`）、128,865,644 字节 = 我们自建包、sourceSha256 与构建一致 |
+| 启动 | `np_apk_launch` started=true |
+| 崩溃 | `np_apk_runtime_report` **crashDetected=false、DropBox 0 条**（logcat 因 uid 隔离 observationLimited；UI 阶段 PRIVILEGE_REQUIRED → human handover） |
