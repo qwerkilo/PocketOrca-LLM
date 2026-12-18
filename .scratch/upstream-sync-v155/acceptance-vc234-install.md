@@ -47,3 +47,25 @@ appShell-only → logcat 被 uid 隔离、无法截图/UI/DropBox 抓取，界�
 | 装机 | `np_apk_install`（confirm=true）→ **versionCode 235**、`installMode=update`（覆盖 vc234，同证书 certSha `de9cee63…`）、128,865,644 字节 = 我们自建包、sourceSha256 与构建一致 |
 | 启动 | `np_apk_launch` started=true |
 | 崩溃 | `np_apk_runtime_report` **crashDetected=false、DropBox 0 条**（logcat 因 uid 隔离 observationLimited；UI 阶段 PRIVILEGE_REQUIRED → human handover） |
+
+## vc237（联网搜索 0 结果根因修复：Bing CJK bigram 门 + 百度锚点回退）装机（2026-12-18，同日）
+
+| 项 | 值 |
+|---|---|
+| APK | `/sdcard/Download/PocketOrca-LLM/build/fork/PocketOrca-LLM-v1.5.5-fork-vc237.apk` |
+| sha256 | `7dcce1be96014c2393c8657b19e1576affecaba55ff2f11c3c9a36e955525cb1`（构建两次一致） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true / 0 issues**（mode=auto；dex2oat 因无 Root/Shizuku 跳过，gate-only） |
+| 装机 | 第一次 `np_apk_install` 等待 300s 无应答 → **DIALOG_TIMEOUT**（MIUI 安装框残留，可能诱发「解析错误」报错）；用户手动关掉残留框后**原参数重发** → **versionCode 237**、`installMode=update`（覆盖 vc236，同证书 certSha `de9cee63…`）、128,865,644 字节、sourceSha256 `7dcce1be…` 与构建一致、`output=Success` |
+| 启动 | `np_apk_launch` started=true（component `com.dawoer.npullm/MainActivity`） |
+| 崩溃 | `np_apk_runtime_report` **crashDetected=false、DropBox 0 条**（logcat 因 uid 隔离 observationLimited；UI 阶段 PRIVILEGE_REQUIRED → human handover） |
+| 装机坑 | ① 对话框 300s 超时后 MIUI 自定义安装框**不随会话取消消失**，可能残留 → 需用户手动点「取消」再重发；② 残留框存在时再装可能报「解析错误」——先清框再重发即成功（APK 本体完好：sha+`unzip -t` 0 错误） |
+
+## 界面验收（vc237 联网搜索，human handover）
+
+appShell-only → 界面证据由用户目视确认。重点验证联网搜索（Chat 页开联网 + 至少一个引擎）：
+- [ ] 测速行的延迟数字不再带 `×`（Bing CN / 百度能出真实结果，CJK bigram 门 + 锚点回退生效）
+- [ ] 用真实问题跑一轮 Chat 联网 → 参考文献正常挂到答案后（不再落「联网搜索完成，没有匹配结果」）
+- [ ] 搜索失败/无结果时气泡内的 `.wsNote` 文案正确（失败 / 带原因 / 超时 / 无匹配 四分支）
+- [ ] 全站不变项：11 页正常、浅/深主题、思考折叠、Markdown 渲染不受影响
+
+<!-- 用户目视结论填入下方后关闭 -->
