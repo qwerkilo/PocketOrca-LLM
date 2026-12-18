@@ -53,7 +53,18 @@ const { page, browser, srv } = await launch(() => {
 
 const PAGES = [
   ["pageServer", () => {}],
-  ["pageChat", () => {}],
+  ["pageChat", () => {
+    // one expanded thinking bubble + one minimized (collapsed) thinking bubble,
+    // so the vc234 toggleable think block is audited in both states
+    const b1 = chatStreamBubble();
+    window._chatUI = b1;
+    window.onChatReasoning("先确认问题边界，再列出候选方案；");
+    window.onChatChunk("回答正文第一句。");
+    const b2 = chatStreamBubble();
+    window._chatUI = b2;
+    window.onChatReasoning("这是一段很长的思考过程，最终决定不产出正文。");
+    if (b2.thinkHead) b2.thinkHead.click();
+  }],
   ["pageSettings", () => {}],
   ["pageSearch", () => {}],
   ["pageCli", () => {}],

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // tools/chat-reasoning-test.mjs — 无头 Chromium 真实资产行为测试缝
 //
-// 断言「思考流」的显示：native 侧（ServerChatStreamer.onReasoning / BmoeAdapter）把
-// reasoning_content 作为 delta 单独派发到 window.onChatReasoning。app.js 把它累进
-// chatThink，但只把「思考中… N 字」计数写进正文 span——思考内容本身从未显示。
+// 断言「思考流」的显示与切换（vc233 显示修复 + vc234 可折叠切换）：
+// native 侧（ServerChatStreamer.onReasoning / BmoeAdapter）把 reasoning_content
+// 作为 delta 单独派发到 window.onChatReasoning。app.js 把它累进 chatThink。
 //
 //   - 思考段流式进入气泡的 .think 折叠块（原为 display:none 且永远为空）
 //   - 正文 chunk 仍进正文 span，思考绝不混入正文 / chatMsgs（vc158 硬约束）
 //   - 一轮结束（onChatDone）后思考块仍在，可点开
+//   - .think 头部行（label + 实时字数 + chevron）可最小化/重新点开
 //
 // 运行：node tools/chat-reasoning-test.mjs
 // 依赖与共享启动逻辑见 tools/harness.mjs。
@@ -43,11 +44,15 @@ async function main() {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
     if (!b) return null;
     const t = b.querySelector(".think");
+    const tx = t ? t.querySelector(".thinkText") : null;
     const cs = t ? getComputedStyle(t) : null;
     return {
-      text: t ? t.textContent : null,
+      text: tx ? tx.textContent : null,
       display: cs ? cs.display : null,
       visible: cs ? cs.display !== "none" : false,
+      open: t ? t.classList.contains("open") : false,
+      textShown: tx ? getComputedStyle(tx).display !== "none" : false,
+      head: t && t.querySelector(".thinkHead") ? t.querySelector(".thinkHead").textContent : null,
       // body span = the direct child with no class (think/cursor have classes)
       body: ([...b.children].find((el) => !el.className) || {}).textContent || null,
     };
@@ -55,14 +60,22 @@ async function main() {
   eq(
     thinkWhileStreaming.text,
     "先确认问题边界，再列出候选方案；",
-    "reasoning text streams into the .think block (was empty/counter-only)"
+    "reasoning text streams into the .thinkText block (was empty/counter-only)"
   );
   ok(
     thinkWhileStreaming.visible,
     ".think block is visible while thinking streams (was display:none)"
   );
   ok(
-    !(thinkWhileStreaming.body || "").indexOf("先确认问题边界") >= 0,
+    thinkWhileStreaming.open && thinkWhileStreaming.textShown,
+    "thinking block starts expanded so the stream is live (vc234)"
+  );
+  ok(
+    /16 字/.test(thinkWhileStreaming.head || ""),
+    "header shows the live reasoning count (" + JSON.stringify(thinkWhileStreaming.head) + ")"
+  );
+  ok(
+    (thinkWhileStreaming.body || "").indexOf("先确认问题边界") < 0,
     "reasoning text never leaks into the bot body (vc158 separation)"
   );
   ok(
@@ -80,9 +93,9 @@ async function main() {
 
   const afterContent = await page.evaluate(() => {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
-    const t = b.querySelector(".think");
+    const tx = b.querySelector(".think .thinkText");
     const body = [...b.children].find((el) => !el.className);
-    return { think: t.textContent, body: body ? body.textContent : null };
+    return { think: tx.textContent, body: body ? body.textContent : null };
   });
   eq(
     afterContent.body,
@@ -105,9 +118,10 @@ async function main() {
   const afterDone = await page.evaluate(() => {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
     const t = b.querySelector(".think");
+    const tx = t.querySelector(".thinkText");
     const cs = getComputedStyle(t);
     return {
-      think: t.textContent,
+      think: tx.textContent,
       visible: cs.display !== "none",
       msgs: window.chatMsgs.map((m) => m.content),
       lastBot: window._chatLastBot,
@@ -138,9 +152,9 @@ async function main() {
   await page.waitForTimeout(40);
   const onlyThink = await page.evaluate(() => {
     const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
-    const t = b.querySelector(".think");
+    const tx = b.querySelector(".think .thinkText");
     const body = [...b.children].find((el) => !el.className);
-    return { think: t.textContent, body: body ? body.textContent : null };
+    return { think: tx.textContent, body: body ? body.textContent : null };
   });
   eq(
     onlyThink.think,
@@ -150,6 +164,47 @@ async function main() {
   ok(
     /仅思考|thinking only/i.test(onlyThink.body),
     "only-thinking body falls back to '(仅思考 N 字)' (" + JSON.stringify(onlyThink.body) + ")"
+  );
+
+  // ===== 5) toggle: header minimizes / reopens the reasoning =====
+  console.log("\n[5] header toggle -> minimize and reopen the reasoning");
+  const toggle = await page.evaluate(async () => {
+    const b = document.querySelector("#chatScroll .bubble.bot:last-of-type");
+    const t = b.querySelector(".think");
+    const tx = t.querySelector(".thinkText");
+    const h = t.querySelector(".thinkHead");
+    const seen = {};
+    seen.before = {
+      open: t.classList.contains("open"),
+      expanded: h.getAttribute("aria-expanded"),
+      textShown: getComputedStyle(tx).display !== "none",
+    };
+    h.click();
+    await new Promise((r) => setTimeout(r, 20));
+    seen.collapsed = {
+      open: t.classList.contains("open"),
+      expanded: h.getAttribute("aria-expanded"),
+      textShown: getComputedStyle(tx).display !== "none",
+    };
+    h.click();
+    await new Promise((r) => setTimeout(r, 20));
+    seen.reopened = {
+      open: t.classList.contains("open"),
+      textShown: getComputedStyle(tx).display !== "none",
+      text: tx.textContent,
+    };
+    return seen;
+  });
+  ok(toggle.before.open && toggle.before.textShown, "starts expanded (live stream visible)");
+  ok(
+    !toggle.collapsed.open && !toggle.collapsed.textShown && toggle.collapsed.expanded === "false",
+    "header click minimizes the reasoning to the header row"
+  );
+  ok(toggle.reopened.open && toggle.reopened.textShown, "header click reopens the reasoning");
+  eq(
+    toggle.reopened.text,
+    "这是一段很长的思考过程，最终决定不产出正文。",
+    "minimizing keeps the reasoning, it is only hidden"
   );
 
   const r = result();

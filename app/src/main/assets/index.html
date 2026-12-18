@@ -692,6 +692,17 @@ body.light #log { color:#0b8a57; }
 .bubble.user { background:var(--surface2); color:var(--text); border:1px solid var(--line); border-bottom-right-radius:4px; }
 .bubble.bot { background:var(--surface); color:var(--text); border:1px solid var(--line); border-bottom-left-radius:4px; }
 .bubble.bot .think { font-size:var(--fs-m); border-left:2px solid var(--line); color:var(--faint); }
+/* vc234: toggleable thinking block — the header row (label + live count + chevron)
+   collapses/expands the reasoning text, so the stream can be minimized and reopened.
+   Base .think max-height:88px clipping is retired: collapse is now .thinkText itself. */
+.bubble.bot .think { max-height:none; overflow:visible; cursor:default; }
+.bubble.bot .thinkHead { display:flex; align-items:center; gap:6px; min-height:44px; padding:0 2px; cursor:pointer; }
+.bubble.bot .thinkLabel { font-size:var(--fs-u); color:var(--dim); white-space:nowrap; }
+.bubble.bot .thinkCount { font-size:var(--fs-u); color:var(--faint); white-space:nowrap; }
+.bubble.bot .thinkChev { width:6px; height:6px; margin-left:auto; flex:none; border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint); transform:rotate(-45deg); }
+.bubble.bot .think.open .thinkChev { transform:rotate(45deg); }
+.bubble.bot .thinkText { display:none; font-size:var(--fs-m); color:var(--faint); white-space:pre-wrap; }
+.bubble.bot .think.open .thinkText { display:block; padding-top:6px; }
 .bubble.bot .cursor { background:var(--primary); }
 /* search reference rows (ticket 03): sentence-case label, ≥44px rows */
 .chatRefs .chatRefsLabel { text-transform:none; letter-spacing:0; font-size:var(--fs-u); color:var(--faint); }

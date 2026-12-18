@@ -52,6 +52,33 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(400);
 
+// vc234 toggle evidence: minimize the thinking block (header row only) and reopen it
+await page.setViewportSize({ width: 412, height: 915 });
+await page.evaluate(() => {
+  const t = document.querySelector("#chatScroll .think");
+  if (t) t.querySelector(".thinkHead").click();
+});
+await page.waitForTimeout(120);
+for (const c of [
+  { name: "phone-dark", w: 412, h: 915, theme: "dark" },
+  { name: "phone-light", w: 412, h: 915, theme: "light" },
+]) {
+  await page.setViewportSize({ width: c.w, height: c.h });
+  await page.evaluate((t) => { document.body.classList.toggle("light", t === "light"); }, c.theme);
+  await page.waitForTimeout(120);
+  const shot = join(dir, `chat-think-min-${c.name}.png`);
+  await page.screenshot({ path: shot, fullPage: false });
+  console.log("shot", shot);
+}
+// reopen it again to prove the toggle is reversible
+await page.evaluate(() => {
+  const t = document.querySelector("#chatScroll .think");
+  if (t) t.querySelector(".thinkHead").click();
+});
+await page.waitForTimeout(120);
+await page.screenshot({ path: join(dir, "chat-think-reopen-phone-dark.png") });
+console.log("shot chat-think-reopen-phone-dark.png");
+
 const combos = [
   { name: "phone-dark", w: 412, h: 915, theme: "dark" },
   { name: "phone-light", w: 412, h: 915, theme: "light" },
