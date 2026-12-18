@@ -12,6 +12,10 @@
 #   6. i18n-audit     no NEW missing dict keys (known-good baseline kept)
 #   7. shellcheck     scripts/*.sh at severity=error (SKIP if tool absent)
 #
+# After all seams pass, a REPORT stage runs tools/quality/metrics.sh (ticket 05)
+# and rewrites docs/quality-report.md with the 8-metric table. The report is NOT
+# a seam: it cannot fail the gate (its exit code is never propagated).
+#
 # Any non-zero seam -> exit 1. All seams pass (SKIP does not fail) -> exit 0 and
 # print "QA_GATE_RESULT: N/7 passed". Run AFTER the build, BEFORE install
 # (q14: independent of fork-build, never blocks packaging).
@@ -205,6 +209,28 @@ seam_shellcheck() {
 }
 
 # ============================================================================
+# report stage (ticket 05) — only after every seam passed. metrics.sh is a
+#    REPORT, not a gate: a report that cannot be produced never turns a green
+#    gate red (its exit code is ignored here).
+# ============================================================================
+run_report_stage() {
+  echo ""
+  echo "== report stage (ticket 05): tools/quality/metrics.sh =="
+  local rc=0
+  if [ ! -f "$ROOT/tools/quality/metrics.sh" ]; then
+    echo "  warn: tools/quality/metrics.sh missing (report, not a gate — qa-gate stays green)"
+    return 0
+  fi
+  bash "$ROOT/tools/quality/metrics.sh" "$ROOT/docs/quality-report.md" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "  warn: quality report could not be produced (report, not a gate — qa-gate stays green)"
+  fi
+  echo ""
+  echo " report: docs/quality-report.md"
+  return 0
+}
+
+# ============================================================================
 # run all seams in order
 # ============================================================================
 echo "==============================================================="
@@ -232,6 +258,7 @@ echo "---------------------------------------------------------------"
 if [ "$FAILED" -eq 0 ]; then
   echo " QA_GATE_RESULT: $PASSED/$TOTAL passed ($FAILED failed, $SKIPPED skipped)"
   echo "==============================================================="
+  run_report_stage
   exit 0
 fi
 echo " QA_GATE_RESULT: $PASSED/$TOTAL passed ($FAILED failed, $SKIPPED skipped)"
