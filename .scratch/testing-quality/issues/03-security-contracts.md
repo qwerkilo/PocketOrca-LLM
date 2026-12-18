@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] 桥契约双锁断言（JS 调用名 ⊆ native 方法集、native 方法集 ⊆ JS 调用名 ∪ 白名单）
 - [x] XSS 守卫断言（innerHTML 直插 ≤2、mdRenderInto 段落 0 直插、createElement>0）

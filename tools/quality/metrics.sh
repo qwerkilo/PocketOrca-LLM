@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# metrics.sh — automatic quality report: 8 metrics as a Markdown table.
+# metrics.sh — automatic quality report: 8 core metrics + CRaP section (ticket 06).
 #
 # Reporting stage of the testing-quality pipeline (ticket 05). Run AFTER
 # scripts/qa-gate.sh (ticket 04) so the table is a per-version artifact that
@@ -15,8 +15,8 @@
 #   6. shellcheck errors       error-severity findings over scripts/*.sh
 #   7. verify/gate-test flags  VERIFY_OK / GATE_TEST_OK
 #   8. wiring count            MUST-WIRE set size (0 = every runnable test wired)
-#   9. CRaP proxy alarms        alarms over the target-10 score (ticket 06); the
-#                               full per-class table is a separate section below
+#   + CRaP proxy alarm         ticket 06 deliberate extension: the 9th summary row
+#                              plus a full per-class section below the table
 #
 # This is a REPORT, not a gate:
 #   - every value is collected from a real run or a real file (no hardcoded
@@ -37,10 +37,12 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TC="${POCKETORCA_TOOLCHAIN:-/root/.pocketorca-fork/toolchain}"
 BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
-I18N_BASELINE="${I18N_BASELINE:-33}"
 OUT="${1:-$ROOT/docs/quality-report.md}"
 WORK="$(mktemp -d /tmp/opencode/quality-metrics.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
+# shared logic-gate compile/run shape + i18n counter (S2/S5: single source of truth)
+# shellcheck source=../../scripts/lib/logic-gate.sh
+source "$ROOT/scripts/lib/logic-gate.sh"
 
 # single source of truth: the canonical artifact comes from fork-build.sh
 VC="$(sed -n 's/^VC=//p' "$ROOT/scripts/fork-build.sh")"
@@ -56,22 +58,16 @@ collect_logic_gate() {
   command -v javac >/dev/null 2>&1 || { NOTE="javac 未安装"; return; }
   command -v java  >/dev/null 2>&1 || { NOTE="java 未安装"; return; }
   [ -f "$TC/android.jar" ] || { NOTE="toolchain 缺失: $TC"; return; }
-  local jdir="$WORK/logic-classes" CP SRC NANO out rc passed failed res
+  local jdir="$WORK/logic-classes" out rc passed failed res
   mkdir -p "$jdir" || { NOTE="javac 输出目录不可写"; return; }
-  CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar"
-  SRC="$(find "$ROOT/app/src/main/java" -name '*.java' 2>/dev/null | sort)"
-  NANO="$(find "$TC/nanohttpd-src" -name '*.java' 2>/dev/null | sort)"
-  [ -n "$SRC" ] || { NOTE="app/src/main/java 无源码"; return; }
-  javac --release 11 -encoding UTF-8 -cp "$CP" -d "$jdir" $SRC $NANO "$ROOT/tools/logic/LogicGate.java" \
-    >"$WORK/logic-compile.log" 2>&1 || { NOTE="javac 失败（见 $WORK/logic-compile.log）"; return; }
-  # classpath mirrors qa-gate seam 1: org-json before android.jar so the real
-  # JSONObject wins; jsoup needed by the serp-parsing assertions at runtime.
-  out="$( (cd "$ROOT" && java -cp "$jdir:$ROOT/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar" \
-    com.dawoer.npullm.LogicGate) 2>&1 )"; rc=$?
+  # compile/run/parse shape from scripts/lib/logic-gate.sh (S2: single source of truth)
+  out=""; rc=0
+  out="$(run_logic_gate "$jdir" "" "" "" "all" 2>"$WORK/logic-compile.log")" || rc=$?
+  [ "$rc" -ne 0 ] && { NOTE="javac 失败（见 $WORK/logic-compile.log）"; return; }
   res="$(printf '%s\n' "$out" | grep '^LOGIC_GATE_RESULT:' | tail -n1)"
   [ -n "$res" ] || { NOTE="LOGIC_GATE_RESULT 行缺失（exit $rc）"; return; }
-  passed="$(printf '%s' "$res" | sed -n 's/.*: \([0-9]\+\) passed.*/\1/p')"
-  failed="$(printf '%s' "$res" | sed -n 's/.*, \([0-9]\+\) failed.*/\1/p')"
+  passed="$(logic_gate_pass_count "$out")"
+  failed="$(logic_gate_fail_count "$out")"
   [ -n "$passed" ] && [ -n "$failed" ] || { NOTE="LOGIC_GATE_RESULT 不可解析: $res"; return; }
   VAL="${passed}/${failed}"
   NOTE="LOGIC_GATE_RESULT: ${passed} passed, ${failed} failed"
@@ -129,7 +125,7 @@ collect_i18n() {
   command -v node >/dev/null 2>&1 || { NOTE="node 未安装"; return; }
   local out rc n
   out="$( (cd "$ROOT" && node tools/i18n-audit.js) 2>&1 )"; rc=$?
-  n="$(printf '%s\n' "$out" | grep -c '^  \[' || true)"
+  n="$(run_i18n_count "$out")"
   [ -n "$n" ] || n=0
   VAL="$n"
   NOTE="原始缺键数（基线 ${I18N_BASELINE}=已知缺键，超过即新键引入；exit $rc）"
@@ -150,11 +146,11 @@ collect_shellcheck() {
   command -v shellcheck >/dev/null 2>&1 || return
   local out rc n ver
   ver="$(shellcheck --version | sed -n '1p' | tr -d '\r')"
-  out="$(shellcheck -S error "$ROOT"/scripts/*.sh 2>&1)"; rc=$?
+  out="$(shellcheck -S error "$ROOT"/scripts/*.sh "$ROOT"/scripts/lib/*.sh 2>&1)"; rc=$?
   n="$(printf '%s\n' "$out" | grep -cE ': error: ' || true)"
   [ -n "$n" ] || n=0
   VAL="$n"
-  NOTE="${ver} severity=error，scripts/*.sh（exit $rc）"
+  NOTE="${ver} severity=error，scripts/*.sh scripts/lib/*.sh（exit $rc）"
 }
 
 collect_gates() {

@@ -1135,9 +1135,7 @@ public final class LlamaLogicTest {
         eq(String.valueOf(MainActivity.Vc131.sanitizeOpenUrl("   ")), "null", "vc245: blank -> null");
 
         // ---- 契约锁定：openUrl 必须真的调它，Intent 用净化后的串 ----
-        String ma = new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/MainActivity.java")),
-                "UTF-8");
+        String ma = readSrc("app/src/main/java/com/dawoer/npullm/MainActivity.java");
         eq(ma.contains("static String sanitizeOpenUrl(String url)"), true,
                 "vc245: sanitizeOpenUrl declared as a pure-logic static");
         int st = ma.indexOf("static void openUrl(final String url) {");
@@ -1175,13 +1173,16 @@ public final class LlamaLogicTest {
      *     （出现 &gt; 0，且无 new ProcessBuilder("literal") 单参字符串形式）。
      *  D. 导出组件白名单。AndroidManifest.xml 中 exported="true" 的组件简单类名集合恰等于
      *     {MainActivity, NotificationCollector, ShizukuProvider}；新增一个 exported 组件即红。
+     *     另锁 LAUNCHER 契约：MainActivity 的 <activity> 块必须带
+     *     android.intent.action.MAIN + android.intent.category.LAUNCHER 的 intent-filter——
+     *     exported="true" 集合相等并不保证包还能从启动器拉起（删掉 filter 即变隐形应用）。
      */
     static void testVc246SecurityContracts() throws Exception {
         System.out.println("== vc246: security contracts (bridge / XSS / argv / exported) ==");
-        String js  = readFile("app/src/main/assets/app.js");
-        String ih  = readFile("app/src/main/assets/index.html");
-        String ma  = readFile("app/src/main/java/com/dawoer/npullm/MainActivity.java");
-        String man = readFile("app/src/main/AndroidManifest.xml");
+        String js  = readSrc("app/src/main/assets/app.js");
+        String ih  = readSrc("app/src/main/assets/index.html");
+        String ma  = readSrc("app/src/main/java/com/dawoer/npullm/MainActivity.java");
+        String man = readSrc("app/src/main/AndroidManifest.xml");
 
         // ---- A. 桥契约双锁 ----
         java.util.Set<String> jsCalled = new java.util.TreeSet<>();
@@ -1264,7 +1265,7 @@ public final class LlamaLogicTest {
             // LlamaLogicTest 自身含测试用 ProcessBuilder，非生产路径
             if (f.getName().equals("LlamaLogicTest.java")) continue;
             jcount++;
-            String src = readFile(f.getPath());
+            String src = readSrc(f.getPath());
             execTotal += countOccurrences(src, "Runtime.exec(");
             execStr   += countOccurrences(src, "Runtime.exec(\"");
             pbTotal   += countOccurrences(src, "new ProcessBuilder(");
@@ -1284,11 +1285,16 @@ public final class LlamaLogicTest {
         eq(exported.equals(exportWhitelist), true,
                 "vc246D: exported=\"true\" components == {MainActivity, NotificationCollector, ShizukuProvider} (got=" + exported + ")");
         System.out.println("  exported: " + exported);
-    }
-
-    /** ticket 03: read a repo file as UTF-8 (the gate runs from the repo root). */
-    static String readFile(String path) throws Exception {
-        return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)), "UTF-8");
+        // D2. LAUNCHER 契约：MainActivity 的 <activity> 块必须带 MAIN + LAUNCHER filter。
+        //     exported="true" 集合相等不保证包还能从启动器拉起——删掉 filter 即变隐形应用。
+        String maBlock = extractActivityBlock(man, ".MainActivity");
+        eq(maBlock.contains("android:name=\".MainActivity\""), true,
+                "vc246D: MainActivity <activity> block resident");
+        eq(maBlock.contains("<action android:name=\"android.intent.action.MAIN\"/>"), true,
+                "vc246D: MainActivity declares android.intent.action.MAIN");
+        eq(maBlock.contains("<category android:name=\"android.intent.category.LAUNCHER\"/>"), true,
+                "vc246D: MainActivity declares android.intent.category.LAUNCHER");
+        System.out.println("  launcher: MAIN + LAUNCHER filter on MainActivity locked");
     }
 
     /** ticket 03: bridge("name") literal call names. */
@@ -1342,6 +1348,20 @@ public final class LlamaLogicTest {
             }
         }
         return out;
+    }
+
+    /** ticket 03: the full <activity>…</activity> block declaring the given android:name.
+     *  Used to lock the LAUNCHER filter on MainActivity (a manifest-wide string
+     *  match would be satisfied by any component's filter — this scopes it). */
+    static String extractActivityBlock(String manifest, String androidName) {
+        String needle = "android:name=\"" + androidName + "\"";
+        int at = manifest.indexOf(needle);
+        if (at < 0) return "";
+        int start = manifest.lastIndexOf("<", at);
+        if (start < 0) return "";
+        int close = manifest.indexOf("</activity>", start);
+        if (close < 0) return manifest.substring(start);
+        return manifest.substring(start, close + "</activity>".length());
     }
 
     /** ticket 03: collect .java files under a directory (recursive). */

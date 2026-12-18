@@ -2,22 +2,24 @@
 #
 # qa-gate.sh — aggregate quality gate: one command, every check.
 #
-# Serial aggregation of the fork's 7 verification seams (spec q12/q14,
+# Serial aggregation of the fork's 9 verification seams (spec q12/q14,
 # docs/testing-quality-system-design.md):
-#   1. logic-gate     lightweight PC-JVM LogicGate (javac + java; NOT fork-build)
-#   2. fork-verify    artifact verification gate (13 invariants)
-#   3. test-fork-gate fork-verify self-test (positive + negative tampering)
-#   4. playwright     4 headless-Chromium behavior seams (refs/search/reasoning/md)
-#   5. site-audit     66-combination eight-dimension audit
-#   6. i18n-audit     no NEW missing dict keys (known-good baseline kept)
-#   7. shellcheck     scripts/*.sh at severity=error (SKIP if tool absent)
+#   1. logic-gate          lightweight PC-JVM LogicGate (javac + java; NOT fork-build)
+#   2. fork-verify         artifact verification gate (13 invariants)
+#   3. test-fork-gate      fork-verify self-test (positive + negative tampering)
+#   4. playwright          4 headless-Chromium behavior seams (refs/search/reasoning/md)
+#   5. site-audit          66-combination eight-dimension audit
+#   6. i18n-audit          no NEW missing dict keys (known-good baseline kept)
+#   7. shellcheck          scripts/*.sh + scripts/lib/*.sh at severity=error (SKIP if absent)
+#   8. test-logic-gate     logic-gate self-test (positive + negative tampering)
+#   9. test-wiring         logic-gate-wiring-check self-test (unwired test goes red)
 #
 # After all seams pass, a REPORT stage runs tools/quality/metrics.sh (ticket 05)
-# and rewrites docs/quality-report.md with the 8-metric table. The report is NOT
-# a seam: it cannot fail the gate (its exit code is never propagated).
+# and rewrites docs/quality-report.md with the 8-metric + CRaP table. The report
+# is NOT a seam: it cannot fail the gate (its exit code is never propagated).
 #
 # Any non-zero seam -> exit 1. All seams pass (SKIP does not fail) -> exit 0 and
-# print "QA_GATE_RESULT: N/7 passed". Run AFTER the build, BEFORE install
+# print "QA_GATE_RESULT: N/9 passed". Run AFTER the build, BEFORE install
 # (q14: independent of fork-build, never blocks packaging).
 #
 # Usage: bash scripts/qa-gate.sh [apk]
@@ -37,8 +39,10 @@ BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 VC="$(sed -n 's/^VC=//p' "$ROOT/scripts/fork-build.sh")"
 VN="$(sed -n 's/^VN=//p' "$ROOT/scripts/fork-build.sh")"
 APK="${1:-$ROOT/build/fork/PocketOrca-LLM-v${VN}-fork-vc${VC}.apk}"
-I18N_BASELINE="${I18N_BASELINE:-33}"
 [ -n "$VC" ] && [ -n "$VN" ] || { echo "QA_GATE_FAIL: cannot read VC/VN from fork-build.sh" >&2; exit 1; }
+# shared logic-gate compile/run shape + i18n counter (S2/S5: single source of truth)
+# shellcheck source=lib/logic-gate.sh
+source "$ROOT/scripts/lib/logic-gate.sh"
 
 # ---- colors (auto-off when not a tty) ----
 # shellcheck disable=SC2317  # seam functions dispatched dynamically via "$fn"; "unreachable" is a false positive
@@ -50,11 +54,11 @@ fi
 c() { printf '%s%s%s' "$2" "$1" "$NC"; }   # c "text" color
 
 SEAM_SKIP=42
-TOTAL=7
+TOTAL=9
 PASSED=0; FAILED=0; SKIPPED=0
-declare -a SEAM_NAMES=(dummy logic-gate fork-verify test-fork-gate playwright site-audit i18n-audit shellcheck)
-declare -a SEAM_STATES=(dummy dummy dummy dummy dummy dummy dummy dummy)
-declare -a SEAM_TIMES=(dummy 0 0 0 0 0 0 0 0)
+declare -a SEAM_NAMES=(dummy logic-gate fork-verify test-fork-gate playwright site-audit i18n-audit shellcheck test-logic-gate test-wiring)
+declare -a SEAM_STATES=(dummy dummy dummy dummy dummy dummy dummy dummy dummy dummy)
+declare -a SEAM_TIMES=(dummy 0 0 0 0 0 0 0 0 0 0)
 
 run_seam() {  # idx name fn
   local idx="$1" name="$2" fn="$3" rc=0 start end secs
@@ -82,22 +86,19 @@ run_seam() {  # idx name fn
 # 1. logic-gate — lightweight PC-JVM LogicGate. javac + java only; never a full
 #    fork-build. classpath mirrors fork-build.sh's `== logic test (PC JVM) ==`
 #    step (test-libs/org-json.jar before android.jar so real JSONObject wins).
+#    Compile/run/parse shape comes from scripts/lib/logic-gate.sh (S2).
 # ============================================================================
 seam_logic_gate() {
-  local jdir="$BUILD/logic-classes" CP SRC NANO out rc
+  local jdir="$BUILD/logic-classes" SRC NANO out rc
   rm -rf "$jdir" || return 1
   mkdir -p "$jdir" || return 1
-  CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar"
   SRC="$(find "$ROOT/app/src/main/java" -name '*.java' | sort)" || return 1
   NANO="$(find "$TC/nanohttpd-src" -name '*.java' | sort)" || return 1
   [ -n "$SRC" ] || { echo "  fail: no java sources under app/src/main/java"; return 1; }
   [ -n "$NANO" ] || { echo "  fail: nanohttpd sources missing in $TC/nanohttpd-src"; return 1; }
   echo "  compile $(echo "$SRC" | wc -l) app + $(echo "$NANO" | wc -l) nanohttpd + LogicGate"
-  javac --release 11 -encoding UTF-8 -cp "$CP" -d "$jdir" $SRC $NANO "$ROOT/tools/logic/LogicGate.java" 2>&1 \
-    || { echo "  fail: logic javac"; return 1; }
-  [ -f "$jdir/com/dawoer/npullm/LogicGate.class" ] || { echo "  fail: LogicGate.class missing"; return 1; }
-  out="$( (cd "$ROOT" && java -cp "$jdir:$ROOT/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar" \
-    com.dawoer.npullm.LogicGate) 2>&1 )"; rc=$?
+  out=""; rc=0
+  out="$(run_logic_gate "$jdir" "" "" "" "all" 2>&1)" || rc=$?
   echo "$out" | grep -E '^(FAIL |LOGIC_GATE_RESULT)' | sed 's/^/  /' || true
   [ "$rc" -eq 0 ] || { echo "  fail: logic gate run (exit $rc)"; return 1; }
   echo "$out" | grep -q 'LOGIC_GATE_RESULT' || { echo "  fail: LOGIC_GATE_RESULT line missing"; return 1; }
@@ -176,7 +177,7 @@ seam_i18n() {
   local out rc missing=0 welcome=0
   out="$( (cd "$ROOT" && node tools/i18n-audit.js) 2>&1 )"; rc=$?
   echo "$out" | sed 's/^/  /'
-  missing="$(echo "$out" | grep -c '^  \[' || true)"
+  missing="$(run_i18n_count "$out")"
   if echo "$out" | grep -q 'HARDCODED CJK LINES'; then welcome=1; fi
   [ "$welcome" -eq 0 ] || { echo "  fail: welcome layer hardcoded CJK without data-i18n"; return 1; }
   if [ "$missing" -gt "$I18N_BASELINE" ]; then
@@ -188,8 +189,9 @@ seam_i18n() {
 }
 
 # ============================================================================
-# 7. shellcheck — scripts/*.sh at severity=error. Missing tool -> SKIP (never
-#    a failure: the gate must not go red because a linter is absent).
+# 7. shellcheck — scripts/*.sh + scripts/lib/*.sh at severity=error. Missing
+#    tool -> SKIP (never a failure: the gate must not go red because a linter
+#    is absent).
 # ============================================================================
 seam_shellcheck() {
   if ! command -v shellcheck >/dev/null 2>&1; then
@@ -198,14 +200,41 @@ seam_shellcheck() {
   fi
   local out rc ver
   ver="$(shellcheck --version | sed -n '1p' | tr -d '\r')"
-  out="$(shellcheck -S error "$ROOT"/scripts/*.sh 2>&1)"; rc=$?
+  out="$(shellcheck -S error "$ROOT"/scripts/*.sh "$ROOT"/scripts/lib/*.sh 2>&1)"; rc=$?
   [ -z "$out" ] || echo "$out" | sed 's/^/  /'
   if [ "$rc" -eq 0 ]; then
-    echo "  ok: $ver — 0 error-severity findings across scripts/*.sh"
+    echo "  ok: $ver — 0 error-severity findings across scripts/*.sh scripts/lib/*.sh"
     return 0
   fi
   echo "  fail: shellcheck error-severity findings"
   return 1
+}
+
+# ============================================================================
+# 8. test-logic-gate — logic-gate self-test (positive + negative tampering).
+#    Proves the gate is real: the shipped tree must PASS, a tampered LogicGate
+#    (throwing run() entry) must FAIL. Throwaway tree only; never touches
+#    tracked files.
+# ============================================================================
+seam_test_logic_gate() {
+  local out rc
+  out="$(bash "$ROOT/scripts/test-logic-gate.sh" 2>&1)"; rc=$?
+  echo "$out" | sed 's/^/  /'
+  [ "$rc" -eq 0 ] || return 1
+  return 0
+}
+
+# ============================================================================
+# 9. test-wiring — logic-gate-wiring-check self-test. Proves the wiring gate is
+#    real: an unwired main()-only test must go red, a fully wired tree green.
+#    Throwaway repo-shaped tree only; never touches tracked files.
+# ============================================================================
+seam_test_wiring() {
+  local out rc
+  out="$(bash "$ROOT/tools/test-logic-gate-wiring.sh" 2>&1)"; rc=$?
+  echo "$out" | sed 's/^/  /'
+  [ "$rc" -eq 0 ] || return 1
+  return 0
 }
 
 # ============================================================================
@@ -245,6 +274,8 @@ run_seam 4 playwright seam_playwright
 run_seam 5 site-audit seam_site_audit
 run_seam 6 i18n-audit seam_i18n
 run_seam 7 shellcheck seam_shellcheck
+run_seam 8 test-logic-gate seam_test_logic_gate
+run_seam 9 test-wiring seam_test_wiring
 
 # ---- summary ----
 color_of() { case "$1" in PASS) printf '%s' "$GREEN";; FAIL) printf '%s' "$RED";; SKIP) printf '%s' "$YELLOW";; *) printf '%s' "$NC";; esac; }

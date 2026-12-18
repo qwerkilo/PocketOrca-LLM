@@ -4,7 +4,7 @@
 
 **Blocked by:** 05（质量报告基础设施）
 
-**Status:** done (commit pending on feat/testing-quality)
+**Status:** resolved
 
 - [x] 复杂度脚本按文件/方法统计判定点密度
 - [x] 代理指标 = 判定点密度 + 断言数 → 按类 CRaP 近似分

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01（漏接线数指标需要漏接线检测门）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] 指标脚本采集全部 8 项，输出 Markdown 表
 - [x] 漏接线数来自 01 的检测脚本（差集分类后「必须接线」集大小）

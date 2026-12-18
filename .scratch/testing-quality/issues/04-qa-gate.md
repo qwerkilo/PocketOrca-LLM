@@ -4,7 +4,7 @@
 
 **Blocked by:** 01（漏接线检测门）、02（openUrl 白名单）、03（安全契约断言）——聚合的是完整后的门
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] 聚合门脚本串行跑 7 项，任一非 0 → exit 1
 - [x] 聚合门在出包后、装机前独立运行（不接进 fork-build，文档说明流程约定）

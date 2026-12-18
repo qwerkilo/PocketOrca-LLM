@@ -49,7 +49,6 @@ gap boundary, where it cannot change an alarm.
 
 USAGE
   python3 tools/quality/crap.py               Markdown section (what metrics.sh emits)
-  python3 tools/quality/crap.py --json        machine-readable analysis
   python3 tools/quality/crap.py --selftest    13 checks over hand-counted fixtures
 
 --------------------------------------------------------------------------------
@@ -586,17 +585,6 @@ def markdown(rows, ex):
 
 
 def main(argv):
-    if argv and argv[0] == "--json":
-        attr = attribute_assertions()
-        print(json.dumps({
-            "wired_tests": sorted(attr["wired"]),
-            "assertion_source": attr["wired_counts"],
-            "unwired_assertion_source": attr["unwired"],
-            "scored": build_table(attr["wired_counts"], attr["unwired"],
-                                  attr["tests"], attr["unwired_tests"]),
-            "excluded": excluded_table(),
-        }, ensure_ascii=False, indent=1, sort_keys=True))
-        return 0
     if argv and argv[0] == "--selftest":
         return selftest()
     attr = attribute_assertions()
