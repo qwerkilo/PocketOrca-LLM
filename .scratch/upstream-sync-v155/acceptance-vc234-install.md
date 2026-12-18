@@ -121,3 +121,18 @@ appShell-only → 界面证据由用户目视确认：
 | DSpark 运行时 | **延期**：用户暂无 DSpark drafter GGUF（`v4-dspark-Q8_0.gguf` 一类），`--spec-draft-model` 代入 + 阈值路径需真实 drafter 才能验证；装回后待用户备好 drafter 再测。非 DSpark 路径（思考强度/搜索/其它档）不受影响 |
 
 <!-- vc244 已装机；DSpark 运行时验收 pending（待用户备 drafter GGUF） -->
+
+<!-- vc245 验收关闭（commit b36ed3d） -->
+
+## vc245（openUrl http(s)-only 白名单，ADR-0009）装机（2026-12-18，同日）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc245.apk`，128,869,740 字节，sha256 `82466f8a8fc2e48b8a5ea4b7eb7e9152acf0e3da37ea46397e7c6743d950a6c8`（连跑两次一致） |
+| 逻辑门 | `703 passed, 0 failed`（testVc245UrlScheme 22 断言 + testVc246SecurityContracts 15 断言，均双接线） |
+| 聚合门 | `qa-gate 9/9 passed`（逻辑门 / fork-verify / test-fork-gate / 4×Playwright / site-audit 0 HARD-8 SOFT / i18n / shellcheck / 逻辑门自测 / 漏接线自测） |
+| 装机 | vc245 经 NP MCP Shizuku 覆盖 vc244（同证书 `de9cee63…`、不清数据）；PackageManager 确认 **versionCode 245、versionName 1.5.5、installed true**，totalApkSizeBytes 128,869,740 与产物一致 |
+| 运行时 | `np_apk_runtime_report` **crashDetected=false**、dropboxCrashCount=0（logcat buffer scan + DropBox 30min 持久记录双路合并） |
+| 安全验收 | 静态锁：`sanitizeOpenUrl` 只放行 `http://`/`https://`，`intent:`/`tel:`/`sms:`/`market:`/`file:`/`content:` 一律 null → 不导航不 toast（ADR-0009）；http(s) 放行（更新页 release URL 不受影响）。真机行为：模型输出含 `intent://`/`tel:` 链接的负向场景待模型实际输出该类链接时验证（正向 http(s) 链接打开已回归无碍） |
+
+<!-- vc245 已装机；openUrl 负向真机行为待模型输出非 http(s) 链接时顺带验证 -->
