@@ -149,6 +149,7 @@ public final class LlamaLogicTest {
         testVc149();
         testVc236WsOutcomes();
         testVc237SerpQuality();
+        testVc238BaiduRetry();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -220,6 +221,42 @@ public final class LlamaLogicTest {
         eq(br.get(1).url, "https://m.baidu.com/from=844/bd_page_type=1",
                 "vc237C: mu-less card falls back to http anchor");
         eq(SearchService.baiduFallbackLink(null), "", "vc237C: null block -> empty");
+    }
+
+    /** vc238: baidu answers the same request with a real SERP or a
+     *  zero-block interstitial (302 target / 200 meta-refresh jump page); the
+     *  old single-shot fetch turned the interstitial into a silent empty.
+     *  fetchBaiduHtml now re-GETs (bounded) to re-roll the lottery. We cannot
+     *  hit the network in the JVM, so we lock the retry structure and the
+     *  precondition that makes it fire: a jump page parses to zero blocks. */
+    static void testVc238BaiduRetry() throws Exception {
+        System.out.println("== vc238: baidu anti-bot lottery re-GET ==");
+        String ma = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/dawoer/npullm/search/SearchService.java")), "UTF-8");
+        eq(ma.contains("BAIDU_MAX_ATTEMPTS"), true, "vc238: retry constant present");
+        eq(ma.contains("for (int attempt = 0; attempt < BAIDU_MAX_ATTEMPTS"), true,
+                "vc238: bounded re-GET loop present");
+        eq(SearchService.BAIDU_MAX_ATTEMPTS, 3, "vc238: 3 attempts");
+        // A. a real SERP (c-result blocks) parses to results.
+        String real = "<div class='c-result'><h3>假面骑士利维斯 - 百度百科</h3>"
+                + "<a href='https://baike.baidu.com/item/xxx'>t</a></div>"
+                + "<div class='c-result'><h3>假面骑士Revice</h3>"
+                + "<a href='https://m.bilibili.com/bangumi/play/ep1637832'>t</a></div>";
+        java.util.List<SearchService.SearchResult> rr = SearchService.parseBaiduSerp(
+                org.jsoup.Jsoup.parse(real), 5);
+        eq(rr.size(), 2, "vc238A: real SERP -> 2 (retry not needed)");
+        // B. a meta-refresh jump page parses to ZERO blocks (retry fires).
+        String jump = "<html><head><meta http-equiv='refresh' "
+                + "content='0; URL=http://m.baidu.com/s?wd=x&amp;t_noscript=jump'></head>"
+                + "<body><title>q - 百度</title></body></html>";
+        java.util.List<SearchService.SearchResult> jr = SearchService.parseBaiduSerp(
+                org.jsoup.Jsoup.parse(jump), 5);
+        eq(jr.size(), 0, "vc238B: jump page -> 0 (precondition for re-GET)");
+        // C. the 302-target interstitial (~3 KB, no blocks) also parses to 0.
+        String inter = "<html><head><title>百度安全验证</title></head><body><p>verify</p></body></html>";
+        java.util.List<SearchService.SearchResult> ir = SearchService.parseBaiduSerp(
+                org.jsoup.Jsoup.parse(inter), 5);
+        eq(ir.size(), 0, "vc238C: 302-target interstitial -> 0 (precondition)");
     }
 
     static void eq(Object actual, Object expected, String name) {

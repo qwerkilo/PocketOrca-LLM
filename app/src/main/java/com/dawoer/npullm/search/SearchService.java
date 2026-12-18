@@ -111,6 +111,9 @@ public class SearchService {
     public static final int BLOCK_MAX_CHARS = 4000;
     /** vc123: hard cap on the merged result list (aggregation over engines). */
     public static final int MERGE_MAX = 8;
+    /** vc238: baidu anti-bot lottery — bounded re-GETs to land the real SERP. */
+    public static final int BAIDU_MAX_ATTEMPTS = 3;
+    public static final long BAIDU_RETRY_DELAY_MS = 250;
 
     // vc135: stamp the channel id onto results created by pure parse helpers
     // (they have no ChannelSpec). An engine already carried by the upstream
@@ -896,9 +899,27 @@ public class SearchService {
                 ? expandTemplate(tpl, query, count)
                 : "https://www.baidu.com/s?wd=" + safeEnc(query)
                     + "&rn=" + clampCount(count);
-        Document doc = fetchHtmlDoc(url);
-        if (doc == null) { ch.lastError = "parse"; return new ArrayList<SearchResult>(); }
-        return parseBaiduSerp(doc, count);
+        // vc238: baidu answers the same request nondeterministically (2026-12
+        // device probes, mobile BROWSER_UA, 5 fresh GETs = 4 real SERPs /
+        // 1 302 interstitial). The interstitials parse to ZERO div.c-result
+        // blocks — either a 302 target jsoup follows into a ~3 KB page, or a
+        // 200 meta-refresh jump page (content="0; URL=m.baidu.com/s?...
+        // &t_noscript=jump") that jsoup can never execute. Either way the old
+        // single-shot fetch soft-failed to empty with no lastError, so the UI
+        // reported "no matches" for a query that baidu does answer. A bounded
+        // re-GET re-rolls the lottery; every attempt that lands the real SERP
+        // returns immediately.
+        for (int attempt = 0; attempt < BAIDU_MAX_ATTEMPTS; attempt++) {
+            if (attempt > 0) {
+                try { Thread.sleep(BAIDU_RETRY_DELAY_MS); } catch (Throwable ignore) {}
+            }
+            Document doc = fetchHtmlDoc(url);
+            if (doc == null) continue; // interstitial target: re-GET
+            List<SearchResult> rs = parseBaiduSerp(doc, count);
+            if (!rs.isEmpty()) return rs;
+        }
+        ch.lastError = "parse"; // all attempts landed a non-SERP page (soft-fail)
+        return new ArrayList<SearchResult>();
     }
 
     /** vc130 parse core (JVM-testable): div.c-result blocks, title h3, real
