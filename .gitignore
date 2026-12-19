@@ -30,3 +30,7 @@ templog/
 # Frida gadget build outputs
 tools/gadget/build/
 *.agent.bundle.js
+
+# Python (crap.py / wiring-check)
+__pycache__/
+*.pyc

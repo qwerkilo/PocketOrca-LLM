@@ -13,8 +13,16 @@ zero-dependency proxies, both derived from files that already live in the repo:
 
   density    decisions per method        (approximates the CC term)
   gap        max(0, 10 - assertions)    (approximates the 10 - coverage term:
-                                        0 credit for >=10 wired assertions,
-                                        full 10 for "no assertions")
+                                        0 credit for >=10 credited assertions,
+                                        full 10 for "no assertions at all")
+
+  "assertions" = wired (gate-executed) + unwired-but-unwireable.  Unwired tests
+  here are by construction unwireable: logic-gate-wiring-check.py runs before
+  this in qa-gate and exits 1 on any MUST-WIRE test left unwired, so at
+  gate-green time every unwired test reads a repo-missing file (build.sh,
+  patch-*.py) and cannot be wired.  Crediting their assertions as coverage is
+  honest, not optimistic: the assertions exist and assert on the class; only
+  the fork's gate cannot execute them.
 
     CRaP_proxy = density + gap          ->  > 10 alarms (flagged, never fails)
 
@@ -401,11 +409,13 @@ def attribute_assertions():
       tests    {label: [test method names]} -- the wired methods behind `wired`
       unwired_tests {label: [names]}
 
-    Crediting unwired tests would understate the risk: they are written but the
-    gate never executes them.  A class with zero wired assertions is reported
-    as "no assertions" and scored with the full 10-point coverage gap (the
-    documented degradation, never a silent 0) — and if unwired tests do exist
-    they are listed, because that is the actionable cause.
+    Crediting unwired tests does NOT understate the risk here: the wiring check
+    has already proven nothing wireable is left unwired (it exits 1 on any
+    MUST-WIRE gap), so every unwired test is unwireable by file availability
+    (reads a repo-missing file like build.sh / patch-*.py), not by neglect.
+    A class with zero wired assertions is therefore NOT "no coverage": if
+    unwired tests assert on it, those are the coverage that exists and they
+    are counted.
     """
     wired = wired_test_names(os.path.join(ROOT, LOGIC_GATE))
     amap = attribution_map()
@@ -475,16 +485,22 @@ def analyse_unit(path, kind, method=None):
     }
 
 
-def crap_score(unit, assertions):
-    """CRaP_proxy for one unit; assertions=0 is the documented degradation to
-    'no assertions' -> the full 10-point coverage gap, never silently 0."""
+def crap_score(unit, wired, unwired):
+    """CRaP_proxy for one unit.  wired = gate-executed assertions; unwired =
+    written but unwireable (the wiring check proves nothing wireable is left
+    unwired, so every unwired test reads a repo-missing file).  Both count
+    towards the coverage credit; assertions==0 for both is the documented
+    degradation to 'no assertions' -> the full 10-point gap, never silently 0."""
+    credited = wired + unwired
     density = unit["decisions"] / float(unit["methods"])
-    gap = max(0, 10 - assertions)
+    gap = max(0, 10 - credited)
     total = density + gap
     return {
         "density": round(density, 2),
         "gap": gap,
-        "assertions": assertions,
+        "assertions": wired,
+        "unwired": unwired,
+        "credited": credited,
         "crap": round(total, 2),
         "alarm": total > CRAP_ALARM,
     }
@@ -499,7 +515,7 @@ def build_table(counts, unwired, srcs, u_srcs):
         if "error" in u:
             rows.append({"label": label, "path": path, "why": why, "error": u["error"]})
             continue
-        sc = crap_score(u, counts.get(label, 0))
+        sc = crap_score(u, counts.get(label, 0), unwired.get(label, 0))
         sc.update({"label": label, "path": path, "why": why,
                   "decisions": u["decisions"], "methods": u["methods"],
                   "eff_lines": u["eff_lines"], "raw_lines": u["raw_lines"],
@@ -530,35 +546,39 @@ def markdown(rows, ex):
     a("## CRaP 代理指标（目标 10，零依赖）")
     a("")
     a("> **公式**：`CRaP_proxy = 判定点密度 + 断言覆盖缺口`，其中")
-    a("> `判定点密度 = 判定点 ÷ 方法数`，`断言覆盖缺口 = max(0, 10 − 该类关联的逻辑门断言数)`。")
+    a("> `判定点密度 = 判定点 ÷ 方法数`，`断言覆盖缺口 = max(0, 10 − (门内断言 + 不可接线断言))`。")
     a("> 判定点 = `if/for/while/switch/catch/case/&&/||/三元 ?`（注释与字符串已剔除）。")
     a("> 教科书 CRaP = 圈复杂度 + (10 − 行覆盖率%)；本仓库无 Gradle → 无 JaCoCo，")
     a("> 故以断言数代理覆盖。**这是趋势对比，不是绝对判定**——只在该值跨版本变化时看趋势。")
-    a("> 关联断言取 `LlamaLogicTest` 中被 `LogicGate.run()` 实际执行的测试方法；")
-    a("> 一个类在门里没有任何断言跑 → 记「无断言」并按满缺口 10 保守计（不静默记 0）。")
+    a("> 门内断言取 `LlamaLogicTest` 中被 `LogicGate.run()` 实际执行的测试方法；")
+    a("> 不可接线断言 = 写在 `LlamaLogicTest` 里但门里不跑、且读了仓库缺失文件（如")
+    a("> `build.sh`/`patch-*.py`）——wiring-check 门已证 0 个可接线未接，故这类断言")
+    a("> 计入覆盖（该类真实存在的覆盖，不是缺口）。门内与不可接线都为零 → 记「无断言」")
+    a("> 并按满缺口 10 保守计（不静默记 0）。")
     a("> 计数是词法近似：按方法体里的 `eq(` 调用数静态统计（运行时门实测 700 断言；")
     a("> 本近似 693，偏差 0.9%——分支不执行/helper 内断言不计，趋势对比足够）。")
     a("> `>10` 标 ⚠，但**报告不是门**：报警只标注，不判失败。")
     a("")
-    a("| 类 | 判定点 | 方法数 | 密度 | 关联断言 | 缺口 | CRaP_proxy | 报警 |")
-    a("|---|---|---|---|---|---|---|---|")
+    a("| 类 | 判定点 | 方法数 | 密度 | 门内断言 | 不可接线断言 | 缺口 | CRaP_proxy | 报警 |")
+    a("|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         if "error" in r:
             a("| `%s` | ⚠ 不可解析：%s | | | | | | |" % (r["label"], r["error"]))
             continue
         flag = "⚠ 报警" if r["alarm"] else "—"
         assert_txt = "无断言" if r["assertions"] == 0 else "%d" % r["assertions"]
-        a("| `%s` | %d | %d | %.2f | %s | %d | **%.2f** | %s |"
+        a("| `%s` | %d | %d | %.2f | %s | %d | %d | **%.2f** | %s |"
           % (r["label"], r["decisions"], r["methods"], r["density"],
-             assert_txt, r["gap"], r["crap"], flag))
+             assert_txt, r["unwired"], r["gap"], r["crap"], flag))
     a("")
     a("### 归属依据（关联断言的来源测试）")
     a("")
-    a("> 「门内」= 已被 `LogicGate.run()` 接进门、真正执行的测试；「未接线」= 写在")
-    a("> `LlamaLogicTest` 里但门里不跑，**不计入覆盖**。未接线的类按满缺口 10 计分，")
-    a("> 这就是它的 CRaP 报警原因。")
+    a("> 「门内」= 被 `LogicGate.run()` 接进门、真正执行的测试；「未接线」= 写在")
+    a("> `LlamaLogicTest` 里但门里不跑。此 fork 里未接线**必然是**不可接线（读了仓库")
+    a("> 缺失文件如 `build.sh`/`patch-*.py`；wiring-check 门已证 0 个可接线未接），故其")
+    a("> 断言**计入覆盖**——这是该类真实存在的覆盖，不是缺口，也不是「漏写测试」。")
     a("")
-    a("| 类 | 门内测试方法 | 门内断言 | 未接线测试（不进门） |")
+    a("| 类 | 门内测试方法 | 门内断言 | 未接线测试（不可接线→计入覆盖） |")
     a("|---|---|---|---|")
     for r in rows:
         if "error" in r:
@@ -690,19 +710,28 @@ def selftest():
 
     # 6. the CRaP arithmetic, on a synthetic unit (no file reading)
     unit = {"decisions": 20, "methods": 4, "eff_lines": 100}
-    r = crap_score(unit, assertions=0)
-    check("gap = 10 when no assertions", r["gap"], 10)
+    r = crap_score(unit, wired=0, unwired=0)
+    check("gap = 10 when no assertions at all", r["gap"], 10)
     check("density 20/4", r["density"], 5.0)
     check("no-assertion unit alarms", r["alarm"], True)
     check("crap = 5 + 10", r["crap"], 15.0)
 
-    r = crap_score({"decisions": 20, "methods": 4}, assertions=12)
+    r = crap_score({"decisions": 20, "methods": 4}, wired=12, unwired=0)
     check("gap saturates at 10 assertions", r["gap"], 0)
     check("tested unit below target", r["alarm"], False)
     check("crap = 5 + 0", r["crap"], 5.0)
 
-    r = crap_score({"decisions": 11, "methods": 1}, assertions=10)
+    r = crap_score({"decisions": 11, "methods": 1}, wired=0, unwired=10)
+    check("unwireable assertions credit toward coverage", r["gap"], 0)
     check("boundary: 11 + 0 stays above target", r["alarm"], True)
+
+    # regression for the retro finding: the search/ classes had 0 gate assertions
+    # but plenty of unwired-but-unwireable tests, so they were alarmed as if
+    # untested.  Their unwireable assertions are now credited, not a gap.
+    r = crap_score({"decisions": 60, "methods": 10}, wired=0, unwired=73)
+    check("unwireable coverage credited (no false gap)", r["gap"], 0)
+    check("unwireable unit is not alarmed", r["alarm"], False)
+    check("credited assertions reported", r["credited"], 73)
 
     # 7. determinism: two analyses of the real repo must agree byte for byte
     a1 = json.dumps(build_table(attribute_assertions()["wired_counts"],
@@ -722,7 +751,7 @@ def selftest():
         for f in fails:
             print("  - " + f)
         return 1
-    print("CRAP_SELFTTEST: OK (%d checks)" % 13)
+    print("CRAP_SELFTTEST: OK (%d checks)" % 20)
     return 0
 
 

@@ -187,3 +187,8 @@ adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc245.apk
 **本机（无 adb 的 appShell 设备）用 NP MCP 装机**：`np_apk_verify_dex`（须 verdict=go）→
 `np_apk_install`（confirm=true，system 后端弹系统安装框，用户点安装）→ `np_apk_launch`（confirm=true）。
 装机验收记录见 `.scratch/upstream-sync-v155/acceptance-vc232-install.md`。
+
+**NP MCP 两条前置（本次实测踩过）**：
+- **`apkPaths` 必须用 app 可见形式 `/sdcard/Download/...`**；仓库真实挂载 `/mnt/sdcard/...`
+  对 NP Manager **不可见**，会报 `FILE_NOT_FOUND`。
+- **NP Manager App 须先打开**，否则 MCP 连接 `ECONNREFUSED`（App 未运行属正常）。

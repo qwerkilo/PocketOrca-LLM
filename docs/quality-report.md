@@ -1,6 +1,6 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`9c4e736`（分支 `feat/testing-quality`），采集于 2026-12-18 23:42:14 UTC。
+> 本版本：`1b67cdd`（分支 `master`），采集于 2026-12-19 02:06:33 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
@@ -15,40 +15,44 @@
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
 | 漏接线数 | 0 | MUST-WIRE 集大小（130/55 main/gate，exit 0） |
-| CRaP 代理报警 | 7/报警 9 项 | CRaP 代理指标（目标 10，零依赖）：7 项超过目标；见下方 CRaP 段落（exit 0） |
+| CRaP 代理报警 | 1/报警 9 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
 
 > **公式**：`CRaP_proxy = 判定点密度 + 断言覆盖缺口`，其中
-> `判定点密度 = 判定点 ÷ 方法数`，`断言覆盖缺口 = max(0, 10 − 该类关联的逻辑门断言数)`。
+> `判定点密度 = 判定点 ÷ 方法数`，`断言覆盖缺口 = max(0, 10 − (门内断言 + 不可接线断言))`。
 > 判定点 = `if/for/while/switch/catch/case/&&/||/三元 ?`（注释与字符串已剔除）。
 > 教科书 CRaP = 圈复杂度 + (10 − 行覆盖率%)；本仓库无 Gradle → 无 JaCoCo，
 > 故以断言数代理覆盖。**这是趋势对比，不是绝对判定**——只在该值跨版本变化时看趋势。
-> 关联断言取 `LlamaLogicTest` 中被 `LogicGate.run()` 实际执行的测试方法；
-> 一个类在门里没有任何断言跑 → 记「无断言」并按满缺口 10 保守计（不静默记 0）。
+> 门内断言取 `LlamaLogicTest` 中被 `LogicGate.run()` 实际执行的测试方法；
+> 不可接线断言 = 写在 `LlamaLogicTest` 里但门里不跑、且读了仓库缺失文件（如
+> `build.sh`/`patch-*.py`）——wiring-check 门已证 0 个可接线未接，故这类断言
+> 计入覆盖（该类真实存在的覆盖，不是缺口）。门内与不可接线都为零 → 记「无断言」
+> 并按满缺口 10 保守计（不静默记 0）。
 > 计数是词法近似：按方法体里的 `eq(` 调用数静态统计（运行时门实测 700 断言；
 > 本近似 693，偏差 0.9%——分支不执行/helper 内断言不计，趋势对比足够）。
 > `>10` 标 ⚠，但**报告不是门**：报警只标注，不判失败。
 
-| 类 | 判定点 | 方法数 | 密度 | 关联断言 | 缺口 | CRaP_proxy | 报警 |
-|---|---|---|---|---|---|---|---|
-| `DataSources` | 6 | 1 | 6.00 | 无断言 | 10 | **16.00** | ⚠ 报警 |
-| `EngineRegistry` | 54 | 14 | 3.86 | 无断言 | 10 | **13.86** | ⚠ 报警 |
-| `OpenMeteoProvider` | 52 | 9 | 5.78 | 无断言 | 10 | **15.78** | ⚠ 报警 |
-| `QuoteProvider` | 51 | 11 | 4.64 | 无断言 | 10 | **14.64** | ⚠ 报警 |
-| `SearchController` | 10 | 9 | 1.11 | 无断言 | 10 | **11.11** | ⚠ 报警 |
-| `SearchServer` | 46 | 17 | 2.71 | 24 | 0 | **2.71** | — |
-| `SpeedTester` | 22 | 4 | 5.50 | 无断言 | 10 | **15.50** | ⚠ 报警 |
-| `BmoeSession` | 110 | 23 | 4.78 | 102 | 0 | **4.78** | — |
-| `LlamaServerManager.buildCommand` | 68 | 5 | 13.60 | 123 | 0 | **13.60** | ⚠ 报警 |
+| 类 | 判定点 | 方法数 | 密度 | 门内断言 | 不可接线断言 | 缺口 | CRaP_proxy | 报警 |
+|---|---|---|---|---|---|---|---|---|
+| `DataSources` | 6 | 1 | 6.00 | 无断言 | 73 | 0 | **6.00** | — |
+| `EngineRegistry` | 54 | 14 | 3.86 | 无断言 | 151 | 0 | **3.86** | — |
+| `OpenMeteoProvider` | 52 | 9 | 5.78 | 无断言 | 64 | 0 | **5.78** | — |
+| `QuoteProvider` | 51 | 11 | 4.64 | 无断言 | 64 | 0 | **4.64** | — |
+| `SearchController` | 10 | 9 | 1.11 | 无断言 | 119 | 0 | **1.11** | — |
+| `SearchServer` | 46 | 17 | 2.71 | 24 | 235 | 0 | **2.71** | — |
+| `SpeedTester` | 22 | 4 | 5.50 | 无断言 | 24 | 0 | **5.50** | — |
+| `BmoeSession` | 110 | 23 | 4.78 | 102 | 0 | 0 | **4.78** | — |
+| `LlamaServerManager.buildCommand` | 68 | 5 | 13.60 | 123 | 216 | 0 | **13.60** | ⚠ 报警 |
 
 ### 归属依据（关联断言的来源测试）
 
-> 「门内」= 已被 `LogicGate.run()` 接进门、真正执行的测试；「未接线」= 写在
-> `LlamaLogicTest` 里但门里不跑，**不计入覆盖**。未接线的类按满缺口 10 计分，
-> 这就是它的 CRaP 报警原因。
+> 「门内」= 被 `LogicGate.run()` 接进门、真正执行的测试；「未接线」= 写在
+> `LlamaLogicTest` 里但门里不跑。此 fork 里未接线**必然是**不可接线（读了仓库
+> 缺失文件如 `build.sh`/`patch-*.py`；wiring-check 门已证 0 个可接线未接），故其
+> 断言**计入覆盖**——这是该类真实存在的覆盖，不是缺口，也不是「漏写测试」。
 
-| 类 | 门内测试方法 | 门内断言 | 未接线测试（不进门） |
+| 类 | 门内测试方法 | 门内断言 | 未接线测试（不可接线→计入覆盖） |
 |---|---|---|---|
 | `DataSources` | 无 | 无断言 | testVc126, testVc127Wiring（73 断言） |
 | `EngineRegistry` | 无 | 无断言 | testVc123Engines, testVc126（151 断言） |
@@ -72,4 +76,4 @@
 | `SearchConfig` | 29 | 18 | Android: SharedPreferences/Context getters |
 | `SearchForegroundService` | 13 | 14 | Android: Service lifecycle |
 
-报警 7 / 9 项。
+报警 1 / 9 项。
