@@ -352,15 +352,22 @@ public class ServerService extends Service {
         if (r == REBORN_RELAUNCHED) {
             String[] a = readRebornArgs(app);
             android.util.Log.i("npullm", "[复活] 孤儿不存在，用持久化参数重启 llama-server :" + a[2]);
-            // start() is synchronized; it pushes ST_STARTING/ST_RUNNING/ST_ERROR
-            // through NotifierImpl, which re-publishes our notification.
-            m.start(a[0], a[1], portOf(a), ctxOf(a), a[4],
+            // vc246 (codebase-health D1): rebuild the launch request from the
+            // persisted slots. This is the seam that used to drop reasoningEffort
+            // (the reborn relaunch hardcoded "" there) — StartSpec carries it now.
+            // slotsOn stays false: the slot dir is re-created inside start().
+            LlamaServerManager.StartSpec spec = new LlamaServerManager.StartSpec(
+                    a[0], a[1], portOf(a), ctxOf(a), a[4],
                     threadsOf(a), noKvOf(a), ubatchOf(a), sleepIdleOf(a),
-                    kvSelOf(a), pmModeOf(a), false,
+                    false, // slotsOn — re-created by start() (vc99)
                     Boolean.parseBoolean(a[9]),
                     Boolean.parseBoolean(a[10]) ? KeyStoreBox.ensureLocal(app) : null,
-                    cliArgsOf(a), "",
+                    cliArgsOf(a), kvSelOf(a), pmModeOf(a),
+                    reasoningEffortOf(a),
                     draftModelOf(a), draftPMinOf(a));
+            // start() is synchronized; it pushes ST_STARTING/ST_RUNNING/ST_ERROR
+            // through NotifierImpl, which re-publishes our notification.
+            m.start(spec);
         } else if (r == REBORN_ADOPTED) {
             android.util.Log.i("npullm", "[复活] 检测到孤儿 llama-server @:" + port + "，已重新接管");
         }
@@ -413,34 +420,33 @@ public class ServerService extends Service {
     static final String REBORN_PREFS = "reborn";
     static final String[] REBORN_KEYS = {
             "model", "profile", "port", "ctx", "reasoning", "threads", "noKv", "ubatch", "sleepIdle",
-            "pubOn", "keyOn", "cliArgs", "kvSel", "pmMode", "draftModel", "draftPMin"};
+            "pubOn", "keyOn", "cliArgs", "kvSel", "pmMode", "draftModel", "draftPMin", "reasoningEffort"};
 
     static boolean hasRebornArgs(Context c) {
         return c.getSharedPreferences(REBORN_PREFS, Context.MODE_PRIVATE)
                 .contains(REBORN_KEYS[0]);
     }
 
-    static void saveRebornArgs(Context c, String model, String profile, int port,
-                               int ctx, String reasoning, int threads, boolean noKv, int ubatch,
-                               int sleepIdle, boolean pubOn, boolean keyOn, String cliArgs,
-                               String kvSel, String pmMode, String draftModel, String draftPMin) {
+    static void saveRebornArgs(Context c, LlamaServerManager.StartSpec spec) {
         c.getSharedPreferences(REBORN_PREFS, Context.MODE_PRIVATE).edit()
-                .putString(REBORN_KEYS[0], model)
-                .putString(REBORN_KEYS[1], profile)
-                .putInt(REBORN_KEYS[2], port)
-                .putInt(REBORN_KEYS[3], ctx)
-                .putString(REBORN_KEYS[4], reasoning)
-                .putInt(REBORN_KEYS[5], threads)
-                .putBoolean(REBORN_KEYS[6], noKv)
-                .putInt(REBORN_KEYS[7], ubatch)
-                .putInt(REBORN_KEYS[8], sleepIdle)
-                .putBoolean(REBORN_KEYS[9], pubOn)
-                .putBoolean(REBORN_KEYS[10], keyOn)
-                .putString(REBORN_KEYS[11], cliArgs == null ? "" : cliArgs)
-                .putString(REBORN_KEYS[12], kvSel == null ? "" : kvSel)
-                .putString(REBORN_KEYS[13], pmMode == null ? "" : pmMode)
-                .putString(REBORN_KEYS[14], draftModel == null ? "" : draftModel)
-                .putString(REBORN_KEYS[15], draftPMin == null ? "" : draftPMin)
+                .putString(REBORN_KEYS[0], spec.modelPath)
+                .putString(REBORN_KEYS[1], spec.profileId)
+                .putInt(REBORN_KEYS[2], spec.port)
+                .putInt(REBORN_KEYS[3], spec.ctxSize)
+                .putString(REBORN_KEYS[4], spec.reasoning)
+                .putInt(REBORN_KEYS[5], spec.threads)
+                .putBoolean(REBORN_KEYS[6], spec.noKvOffload)
+                .putInt(REBORN_KEYS[7], spec.ubatchSize)
+                .putInt(REBORN_KEYS[8], spec.sleepIdleSeconds)
+                .putBoolean(REBORN_KEYS[9], spec.publicOn)
+                .putBoolean(REBORN_KEYS[10], spec.apiKey != null)
+                .putString(REBORN_KEYS[11], spec.extraArgs == null ? "" : spec.extraArgs)
+                .putString(REBORN_KEYS[12], spec.kvSel == null ? "" : spec.kvSel)
+                .putString(REBORN_KEYS[13], spec.powerMode == null ? "" : spec.powerMode)
+                .putString(REBORN_KEYS[14], spec.draftModel == null ? "" : spec.draftModel)
+                .putString(REBORN_KEYS[15], spec.draftPMin == null ? "" : spec.draftPMin)
+                .putString(REBORN_KEYS[16],
+                        spec.reasoningEffort == null ? "" : spec.reasoningEffort)
                 .apply();
     }
 
@@ -467,7 +473,8 @@ public class ServerService extends Service {
                 p.getString(REBORN_KEYS[12], ""),
                 p.getString(REBORN_KEYS[13], ""),
                 p.getString(REBORN_KEYS[14], ""),
-                p.getString(REBORN_KEYS[15], "")};
+                p.getString(REBORN_KEYS[15], ""),
+                p.getString(REBORN_KEYS[16], "")};
     }
 
     // arg-index helpers keep adoptOrReborn readable
@@ -482,6 +489,7 @@ public class ServerService extends Service {
     private static String pmModeOf(String[] a) { return a[13] == null ? "" : a[13]; }
     private static String draftModelOf(String[] a) { return a[14] == null ? "" : a[14]; }
     private static String draftPMinOf(String[] a) { return a[15] == null ? "" : a[15]; }
+    private static String reasoningEffortOf(String[] a) { return a[16] == null ? "" : a[16]; }
 
 
     private void acquireWifiLock() {

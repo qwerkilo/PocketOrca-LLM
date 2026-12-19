@@ -1,20 +1,20 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`1b67cdd`（分支 `master`），采集于 2026-12-19 02:06:33 UTC。
+> 本版本：`ace1087`（分支 `master`），采集于 2026-12-19 04:15:37 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 逻辑门断言 | 703/0 | LOGIC_GATE_RESULT: 703 passed, 0 failed |
+| 逻辑门断言 | 725/0 | LOGIC_GATE_RESULT: 725 passed, 0 failed |
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
 | site-audit HARD/SOFT | 0/8 | HARD=0 / SOFT=8（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
-| APK 确定性 sha | 82466f8a8fc2e48b8a5ea4b7eb7e9152acf0e3da37ea46397e7c6743d950a6c8 | PocketOrca-LLM-v1.5.5-fork-vc245.apk |
+| APK 确定性 sha | ae0ca0a8a6e25b44b910d3c375ade70e9b97a569baad172746bc79f5f59a2ba3 | PocketOrca-LLM-v1.5.5-fork-vc246.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
-| 漏接线数 | 0 | MUST-WIRE 集大小（130/55 main/gate，exit 0） |
+| 漏接线数 | 0 | MUST-WIRE 集大小（131/56 main/gate，exit 0） |
 | CRaP 代理报警 | 1/报警 9 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
@@ -42,8 +42,8 @@
 | `SearchController` | 10 | 9 | 1.11 | 无断言 | 119 | 0 | **1.11** | — |
 | `SearchServer` | 46 | 17 | 2.71 | 24 | 235 | 0 | **2.71** | — |
 | `SpeedTester` | 22 | 4 | 5.50 | 无断言 | 24 | 0 | **5.50** | — |
-| `BmoeSession` | 110 | 23 | 4.78 | 102 | 0 | 0 | **4.78** | — |
-| `LlamaServerManager.buildCommand` | 68 | 5 | 13.60 | 123 | 216 | 0 | **13.60** | ⚠ 报警 |
+| `BmoeSession` | 110 | 23 | 4.78 | 103 | 0 | 0 | **4.78** | — |
+| `LlamaServerManager.buildCommand` | 68 | 1 | 68.00 | 64 | 30 | 0 | **68.00** | ⚠ 报警 |
 
 ### 归属依据（关联断言的来源测试）
 
@@ -61,8 +61,8 @@
 | `SearchController` | 无 | 无断言 | testVc122WebSearch, testVc133Batch4（119 断言） |
 | `SearchServer` | testVc135SearxngSchema | 24 | testVc122WebSearch, testVc123Engines, testVc124Engines, testVc127Wiring, testVc133Batch4（235 断言） |
 | `SpeedTester` | 无 | 无断言 | testVc130（24 断言） |
-| `BmoeSession` | testVc242ReasoningEffort, testBmoeProtocol, testBmoeBuildCommand, testBmoeLibClosure, testVc113MoeCompat, testVc118Batch1 | 102 | — |
-| `LlamaServerManager.buildCommand` | testVc242ReasoningEffort, testBuildCommand, testUnifiedParams, testMtpProfile, testVc244Dspark, testVc91MtpCtxFollowsUi, testVc91SleepIdle, testVc99C1C2, testVc224 | 123 | testVc97KvOffloadAndVqti, testVc104PortAndKey, testVc118Batch2, testVc119KvQuantPowerMode, testVc120UiPolish, testVc140, testVc179, testVc199（216 断言） |
+| `BmoeSession` | testVc242ReasoningEffort, testBmoeProtocol, testBmoeBuildCommand, testBmoeLibClosure, testVc113MoeCompat, testVc118Batch1 | 103 | — |
+| `LlamaServerManager.buildCommand` | testVc242ReasoningEffort, testBuildCommand, testVc246StartSpec | 64 | testVc104PortAndKey（30 断言） |
 
 ### 未计分（Android 依赖 / 设计排除）
 
@@ -71,7 +71,7 @@
 | 排除单元 | 判定点 | 方法数 | 排除理由 |
 |---|---|---|---|
 | `MainActivity` | 711 | 249 | Android: Activity/WebView/Context; not instantiable on the PC JVM |
-| `LlamaServerManager` | 341 | 67 | Android: Service/binder glue; only buildCommand is carved out above |
+| `LlamaServerManager` | 341 | 65 | Android: Service/binder glue; only buildCommand is carved out above |
 | `SearchService` | 265 | 50 | ticket 06 design decision: not scored (SERP fetcher); note it has 0 android. refs, so per-method carving would be possible |
 | `SearchConfig` | 29 | 18 | Android: SharedPreferences/Context getters |
 | `SearchForegroundService` | 13 | 14 | Android: Service lifecycle |

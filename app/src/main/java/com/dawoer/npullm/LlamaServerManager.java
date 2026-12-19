@@ -293,17 +293,63 @@ final class LlamaServerManager {
 
     /* ---------- public API ---------- */
 
-    synchronized void start(final String modelPath, final String profileId, final int newPort,
-                            final int ctxSize, final String reasoning,
-                            final int threads, final boolean noKvOffload) {
-        start(modelPath, profileId, newPort, ctxSize, reasoning, threads, noKvOffload, 0, 0);
+    /**
+     * vc246 (codebase-health D1): one launch-request object for the llama-server
+     * path. Replaces the 18-parameter threading across
+     * bridge.startServer → start → saveRebornArgs, where each seam re-copied the
+     * parameter list and a dropped field silently broke the swipe-away reborn path
+     * (vc242's reasoningEffort was lost — the normal start passed it, the reborn
+     * relaunch hardcoded ""). Named static nested class (d8 zero-anonymous rule,
+     * must not be anonymous/inner); immutable; mirrors BmoeServiceManager.Cfg.
+     */
+    static final class StartSpec {
+        final String modelPath;       // resolved real path (vc84 resolveModelPath after)
+        final String profileId;       // htp|ocl|cpu|mtp|dspark
+        final int port;               // shared port input
+        final int ctxSize;            // --ctx-size
+        final String reasoning;       // "on"|"off"
+        final int threads;            // --threads (<=0 = auto-detect)
+        final boolean noKvOffload;    // --no-kv-offload
+        final int ubatchSize;         // --ubatch-size (<=0 = strip)
+        final int sleepIdleSeconds;   // --sleep-idle-seconds (<=0 = absent)
+        final boolean slotsOn;        // --slot-save-path dir (created in start())
+        final boolean publicOn;       // 0.0.0.0 / 127.0.0.1
+        final String apiKey;          // Bearer key (null = auth off); never logged
+        final String extraArgs;       // advanced CLI box (sanitized in buildCommand)
+        final String kvSel;           // f16|q8_0|q4_0 (clamped in buildCommand)
+        final String powerMode;       // GGML_HEXAGON_POWER_MODE ("" = engine default)
+        final String reasoningEffort; // low|medium|high|xhigh|max|""|off (vc242)
+        final String draftModel;      // drafter GGUF path for {DRAFT} (vc244)
+        final String draftPMin;       // confidence cutoff 0..1 for {P_MIN} (vc244)
+
+        StartSpec(String modelPath, String profileId, int port, int ctxSize,
+                  String reasoning, int threads, boolean noKvOffload, int ubatchSize,
+                  int sleepIdleSeconds, boolean slotsOn, boolean publicOn, String apiKey,
+                  String extraArgs, String kvSel, String powerMode, String reasoningEffort,
+                  String draftModel, String draftPMin) {
+            this.modelPath = modelPath;
+            this.profileId = profileId;
+            this.port = port;
+            this.ctxSize = ctxSize;
+            this.reasoning = reasoning;
+            this.threads = threads;
+            this.noKvOffload = noKvOffload;
+            this.ubatchSize = ubatchSize;
+            this.sleepIdleSeconds = sleepIdleSeconds;
+            this.slotsOn = slotsOn;
+            this.publicOn = publicOn;
+            this.apiKey = apiKey;
+            this.extraArgs = extraArgs;
+            this.kvSel = kvSel;
+            this.powerMode = powerMode;
+            this.reasoningEffort = reasoningEffort;
+            this.draftModel = draftModel;
+            this.draftPMin = draftPMin;
+        }
     }
 
-    synchronized void start(final String modelPath, final String profileId, final int newPort,
-                            final int ctxSize, final String reasoning,
-                            final int threads, final boolean noKvOffload, final int ubatchSize) {
-        start(modelPath, profileId, newPort, ctxSize, reasoning, threads, noKvOffload,
-                ubatchSize, 0);
+    synchronized void start(final StartSpec spec) {
+        start0(spec);
     }
 
     /* ---------- vc99 C2: slot save/restore ---------- */
@@ -455,47 +501,31 @@ final class LlamaServerManager {
      * vc99: slotsOn → --slot-save-path &lt;filesDir&gt;/slots (dir pre-created;
      * slot endpoints default on — common.h:677 endpoint_slots=true).
      */
-    synchronized void start(final String modelPath, final String profileId, final int newPort,
-                            final int ctxSize, final String reasoning,
-                            final int threads, final boolean noKvOffload, final int ubatchSize,
-                            final int sleepIdleSeconds) {
-        start(modelPath, profileId, newPort, ctxSize, reasoning, threads,
-                noKvOffload, ubatchSize, sleepIdleSeconds, "q8_0", "", false, false, null, null, "",
-                "", "");
-    }
-
-    synchronized void start(final String modelPath, final String profileId, final int newPort,
-                            final int ctxSize, final String reasoning,
-                            final int threads, final boolean noKvOffload, final int ubatchSize,
-                            final int sleepIdleSeconds, final String kvSel,
-                            final String powerMode, final boolean slotsOn,
-                            final boolean publicOn, final String apiKey,
-                            final String extraArgs, final String reasoningEffort,
-                            final String draftModel, final String draftPMin) {
+    private void start0(final StartSpec spec) {
         if (state == ST_STARTING || state == ST_RUNNING) return;
-        port = newPort;
-        lastProfile = profileId;
+        port = spec.port;
+        lastProfile = spec.profileId;
         // vc132: display-source for the endpoint card (publicOn ⇒ LAN IP form).
-        lastPublicOn = publicOn;
+        lastPublicOn = spec.publicOn;
         // vc119: remember both new selectors (bmoe returns early below, so the
         // llama-server paths can rely on these being set before buildCommand).
         // vc179: HTP clamps q4_0 away (see clampKvSel) so the status line and
         // the actual argv never disagree.
-        lastKvSel = clampKvSel(kvSel, profileArgs(profileId));
-        if (kvSel != null && !lastKvSel.equals(kvSel))
+        lastKvSel = clampKvSel(spec.kvSel, profileArgs(spec.profileId));
+        if (spec.kvSel != null && !lastKvSel.equals(spec.kvSel))
             logLine("[kv] NPU 引擎不支持 Q4_0 KV 缓存，已改用 Q8_0");
-        lastPowerMode = isPowerMode(powerMode) ? powerMode : "";
+        lastPowerMode = isPowerMode(spec.powerMode) ? spec.powerMode : "";
         // vc242 (ticket 02): remember the UI thinking-effort level so buildCommand
         // can append --reasoning-effort as the server-side fallback. bmoe returns
         // below and never reaches buildCommand, so it never carries the flag.
-        lastReasoningEffort = (reasoningEffort == null) ? "" : reasoningEffort;
+        lastReasoningEffort = (spec.reasoningEffort == null) ? "" : spec.reasoningEffort;
         // vc244 (ticket 03): remember the DSpark drafter + confidence cutoff for
         // buildCommand's {DRAFT}/{P_MIN} substitution. Same bmoe exemption.
-        lastDraftModel = (draftModel == null) ? "" : draftModel;
-        lastDraftPMin = (draftPMin == null) ? "" : draftPMin;
+        lastDraftModel = (spec.draftModel == null) ? "" : spec.draftModel;
+        lastDraftPMin = (spec.draftPMin == null) ? "" : spec.draftPMin;
         // vc104: remember the key for local Java->server calls (Bearer auth)
         // and the CLI page. Never logged, never echoed into the WebView.
-        lastApiKey = (apiKey == null || apiKey.isEmpty()) ? null : apiKey;
+        lastApiKey = (spec.apiKey == null || spec.apiKey.isEmpty()) ? null : spec.apiKey;
         log.clear();
         stopping.set(false);
 
@@ -504,36 +534,36 @@ final class LlamaServerManager {
         // 由 bridge spawn libbmoecli.so --session。服务页选 MoE 模型点
         // 「启动服务」即此路；共享参数区（端口/上下文/线程/对外开放/Key/思考）
         // 全部透传，无 bmoe 专属参数。端口占用检查保留。
-        if ("bmoe".equals(profileEngine(profileId))) {
+        if ("bmoe".equals(profileEngine(spec.profileId))) {
             // v1.4.0(vc84): UI may hand us a picker tag ("__bmoe__<name>") or a
             // bare models-dir name — resolve to the real /data path BEFORE argv
             // (vc82 S25: raw tag reached libbmoecli -m → ENOENT, exitCode=1).
-            final String mpath = BmoeModelManager.resolveModelPath(ctx, modelPath);
+            final String mpath = BmoeModelManager.resolveModelPath(ctx, spec.modelPath);
             if (mpath == null) {
-                logLine("[启动前检查] bmoe 模型无法解析或不存在: " + modelPath);
+                logLine("[启动前检查] bmoe 模型无法解析或不存在: " + spec.modelPath);
                 pushState(ST_ERROR, "模型文件不存在，请在 BigMoE 卡重新选用或导入");
                 return;
             }
             // vc113/A3: MoE 直启走 bmoe 引擎（纯 CPU），无 HTP 量化问题
             // —— 预检只挂在下面 NPU/MTP 分支；这里保持原语义
-            if (portInUse(newPort)) {
-                logLine("[启动前检查] 端口 " + newPort + " 已被占用（非本 APP 进程），请换一个端口");
-                pushState(ST_ERROR, "端口 " + newPort + " 已被占用");
+            if (portInUse(spec.port)) {
+                logLine("[启动前检查] 端口 " + spec.port + " 已被占用（非本 APP 进程），请换一个端口");
+                pushState(ST_ERROR, "端口 " + spec.port + " 已被占用");
                 return;
             }
             pushState(ST_STARTING, "正在启动…");
             lastSlotSave = false; // bmoe 无 slots 端点，清上轮残留防 Chat 页 slot 误显
             BmoeServiceManager.Cfg cfg = new BmoeServiceManager.Cfg(
-                    mpath, newPort, ctxSize, threads, !"off".equals(reasoning),
-                    publicOn, lastApiKey);
+                    mpath, spec.port, spec.ctxSize, spec.threads, !"off".equals(spec.reasoning),
+                    spec.publicOn, lastApiKey);
             bmoeSvc = new BmoeServiceManager();
             bmoeSvc.start(cfg, new BmoeSvcHost(this)); // static 嵌套：本机 d8 对含 this$0 的类崩 NPE（vc105 复现矩阵定案）
             return;
         }
 
-        if (portInUse(newPort)) {
-            logLine("[启动前检查] 端口 " + newPort + " 已被占用（非本 APP 进程），请换一个端口");
-            pushState(ST_ERROR, "端口 " + newPort + " 已被占用");
+        if (portInUse(spec.port)) {
+            logLine("[启动前检查] 端口 " + spec.port + " 已被占用（非本 APP 进程），请换一个端口");
+            pushState(ST_ERROR, "端口 " + spec.port + " 已被占用");
             return;
         }
 
@@ -546,21 +576,21 @@ final class LlamaServerManager {
         // the --spec-draft-model placeholder would substitute an empty path and
         // the engine would die with a raw file error, so fail fast in plain
         // language — same shape as the mtp "not an MTP build" preflight.
-        if ("dspark".equals(profileId) && lastDraftModel.isEmpty()) {
+        if ("dspark".equals(spec.profileId) && lastDraftModel.isEmpty()) {
             logLine("[启动前检查] DSpark 档但未选择草稿模型（drafter GGUF）");
             pushState(ST_ERROR, "DSpark 档需要草稿模型——请先在「DSpark 草稿模型」卡里选一个 drafter GGUF");
             return;
         }
 
-        final boolean npuProfile = "htp".equals(profileId) || "mtp".equals(profileId)
-                || "dspark".equals(profileId);
-        if (npuProfile && "llama".equals(profileEngine(profileId))) {
-            final String mpath2 = resolveModelPath2(modelPath);
+        final boolean npuProfile = "htp".equals(spec.profileId) || "mtp".equals(spec.profileId)
+                || "dspark".equals(spec.profileId);
+        if (npuProfile && "llama".equals(profileEngine(spec.profileId))) {
+            final String mpath2 = resolveModelPath2(spec.modelPath);
             if (mpath2 != null) {
                 StringBuilder quantErr = new StringBuilder();
                 GgufProbe.Result pr = GgufProbe.probe(new java.io.File(mpath2), quantErr);
                 if (pr.parsed) {
-                    if ("mtp".equals(profileId) && !pr.hasMtp) {
+                    if ("mtp".equals(spec.profileId) && !pr.hasMtp) {
                         logLine("[预检] MTP 档但模型无 blk.*.nextn 张量（非 MTP 版本）");
                         pushState(ST_ERROR, "此模型不是 MTP 版本——请选用文件名带 MTP 的 GGUF，或改用 NPU 档");
                         return;
@@ -584,17 +614,14 @@ final class LlamaServerManager {
         final String nativeDir = ctx.getApplicationInfo().nativeLibraryDir;
         // v0.4.1 fix: argv[0] MUST be an absolute path — profileBinary() only
         // returns the bare jniLibs filename.
-        final String exePath = isJniProfile(profileId)
+        final String exePath = isJniProfile(spec.profileId)
                 ? nativeDir + "/libllmoclsrv.so"
-                : nativeDir + "/" + profileBinary(profileId);
-        lastSlotSave = slotsOn;
-        String[] cmd = buildCommand(exePath,
-                profileArgs(profileId), modelPath,
-                publicOn ? "0.0.0.0" : "127.0.0.1", newPort, ctxSize, reasoning,
-                threads, noKvOffload, ubatchSize, sleepIdleSeconds,
-                slotsOn ? slotsDir(ctx).getAbsolutePath() : null, extraArgs,
-                lastKvSel, lastPowerMode, lastReasoningEffort,
-                lastDraftModel, lastDraftPMin);
+                : nativeDir + "/" + profileBinary(spec.profileId);
+        lastSlotSave = spec.slotsOn;
+        String[] cmd = buildCommand(spec,
+                exePath, profileArgs(spec.profileId),
+                spec.publicOn ? "0.0.0.0" : "127.0.0.1",
+                spec.slotsOn ? slotsDir(ctx).getAbsolutePath() : null);
         // vc104: opt-in local API key — llama.cpp `--api-key KEY` (arg.cpp
         // "KEY", repeatable). Non-empty (after trim) only when the UI switch
         // is on. bmoe never reaches buildCommand (own argv builder).
@@ -612,7 +639,7 @@ final class LlamaServerManager {
         // image/audio/video input ("provide the mmproj" hint) — the C1 chat
         // attachments would never work end-to-end. Largest file wins when
         // several variants sit together (f16 > quantized = safest default).
-        String mmproj = findMmproj(new File(modelPath).getParentFile());
+        String mmproj = findMmproj(new File(spec.modelPath).getParentFile());
         if (mmproj != null) {
             String[] cmd2 = new String[cmd.length + 2];
             System.arraycopy(cmd, 0, cmd2, 0, cmd.length);
@@ -623,16 +650,16 @@ final class LlamaServerManager {
         }
         pushState(ST_STARTING, "正在启动…");
         logLine("[cmd] " + join(cmd));
-        logLine("[mode] " + (isJniProfile(profileId) ? "JNI in-process (OpenCL)" : "exec 子进程 (Hexagon NPU / CPU / MTP)"));
+        logLine("[mode] " + (isJniProfile(spec.profileId) ? "JNI in-process (OpenCL)" : "exec 子进程 (Hexagon NPU / CPU / MTP)"));
 
-        if (isJniProfile(profileId)) {
+        if (isJniProfile(spec.profileId)) {
             startJni(cmd);
         } else {
             // v1.2.4: pass engine kind down — non-htp exec children must
             // never touch the Hexagon driver (S23U CPU death, see launchExec).
             // vc89: mtp 档同为 HTP 通路（--device HTP0 + draft-mtp），exec env 必须放行 NPU 枚举
-            startExec(cmd, "htp".equals(profileId) || "mtp".equals(profileId)
-                    || "dspark".equals(profileId), lastPowerMode);
+            startExec(cmd, "htp".equals(spec.profileId) || "mtp".equals(spec.profileId)
+                    || "dspark".equals(spec.profileId), lastPowerMode);
         }
     }
 
@@ -1197,55 +1224,19 @@ final class LlamaServerManager {
      * - vc91 sleep-idle: sleepIdleSeconds > 0 appends `--sleep-idle-seconds N`
      *   (idle timeout → server destroys model+KV, RAM freed; next request
      *   auto-reloads). 0 = flag absent (server default disabled).
-     */
-    static String[] buildCommand(String exe, String profileArgs, String modelPath,
-                                 String host, int port, int ctxSize, String reasoning,
-                                 int threads, boolean noKvOffload) {
-        return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
-                threads, noKvOffload, 0, 0, null);
-    }
-
-    /**
-     * v1.2.1: --ubatch-size UI override, mirrors --ctx-size exactly.
-     * v1.2.5: ubatchSize <= 0 = strip the flag entirely (llama.cpp built-in
-     * default), even when the profile carries one.
-     * 动机：S23U(8G2) fastRPC 驱动对大缓冲映射有上限，profile 固定 1024 会
-     * fastrpc_mmap 失败；用户需要按机型调低 ubatch。
-     * vc91: sleepIdleSeconds > 0 appends `--sleep-idle-seconds N` (server
-     * destroys model+KV after the idle timeout; next request reloads).
-     */
-    static String[] buildCommand(String exe, String profileArgs, String modelPath,
-                                 String host, int port, int ctxSize, String reasoning,
-                                 int threads, boolean noKvOffload, int ubatchSize,
-                                 int sleepIdleSeconds) {
-        return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
-                threads, noKvOffload, ubatchSize, sleepIdleSeconds, null);
-    }
-
-    /**
-     * vc99: slotSavePath != null appends `--slot-save-path &lt;dir&gt;` (dir must
-     * already exist — arg.cpp fs_is_directory gate). Applies to every exec
-     * profile; bmoe never reaches buildCommand (own argv builder).
-     */
-    static String[] buildCommand(String exe, String profileArgs, String modelPath,
-                                 String host, int port, int ctxSize, String reasoning,
-                                 int threads, boolean noKvOffload, int ubatchSize,
-                                 int sleepIdleSeconds, String slotSavePath) {
-        return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
-                threads, noKvOffload, ubatchSize, sleepIdleSeconds, slotSavePath, null,
-                "q8_0", "", "", "", "");
-    }
-
-    static String[] buildCommand(String exe, String profileArgs, String modelPath,
-                                 String host, int port, int ctxSize, String reasoning,
-                                 int threads, boolean noKvOffload, int ubatchSize,
-                                 int sleepIdleSeconds, String slotSavePath, String extraArgs) {
-        return buildCommand(exe, profileArgs, modelPath, host, port, ctxSize, reasoning,
-                threads, noKvOffload, ubatchSize, sleepIdleSeconds, slotSavePath, extraArgs,
-                "q8_0", "", "", "", "");
-    }
-
-    /**
+     *
+     * Build the llama-server argv. vc246 (codebase-health D1): the launch
+     * request arrives as one {@link StartSpec} (18 request fields) plus the four
+     * values derived in start() from the environment — exe (absolute jniLibs
+     * path), profileArgs (profile's base argv), host (publicOn → 0.0.0.0 /
+     * 127.0.0.1) and slotSavePath (slotsOn → slots dir, null when off). The old
+     * 18-parameter signature threaded these four through every overload and its
+     * 4 shallow forwarding overloads only existed to hand them on; the wide
+     * interface is gone and kvSel/powerMode/reasoningEffort/draftModel/draftPMin
+     * now come from the spec. powerMode was a dead parameter here (it never
+     * appears in the body — the real consumer is startExec/launchExec via the
+     * manager's lastPowerMode state) and is dropped.
+     *
      * vc121: kvSel ("f16"|"q8_0"|"q4_0") replaces the profile's -ctk/-ctv
      * pair; powerMode ("" = engine default burst) becomes
      * GGML_HEXAGON_POWER_MODE on NPU/MTP exec children only.
@@ -1253,14 +1244,23 @@ final class LlamaServerManager {
      * -ctk/--cache-type-k (no "--ctk"); vc120's --ctk spelling died with
      * "error: invalid argument: --ctk" before model load.
      */
-    static String[] buildCommand(String exe, String profileArgs, String modelPath,
-                                 String host, int port, int ctxSize, String reasoning,
-                                 int threads, boolean noKvOffload, int ubatchSize,
-                                 int sleepIdleSeconds, String slotSavePath, String extraArgs,
-                                 String kvSel, String powerMode, String reasoningEffort,
-                                 String draftModel, String draftPMin) {
+    static String[] buildCommand(final StartSpec spec,
+                                 final String exe, final String profileArgs,
+                                 final String host, final String slotSavePath) {
         // vc179 (issue #8): HTP has no q4_0 set_rows kernel -> force q8_0.
-        kvSel = clampKvSel(kvSel, profileArgs);
+        String kvSel = clampKvSel(spec.kvSel, profileArgs);
+        String reasoning = spec.reasoning;
+        int port = spec.port;
+        int ctxSize = spec.ctxSize;
+        int threads = spec.threads;
+        boolean noKvOffload = spec.noKvOffload;
+        int ubatchSize = spec.ubatchSize;
+        int sleepIdleSeconds = spec.sleepIdleSeconds;
+        String reasoningEffort = spec.reasoningEffort;
+        String draftModel = spec.draftModel;
+        String draftPMin = spec.draftPMin;
+        String extraArgs = spec.extraArgs;
+        String modelPath = spec.modelPath;
         String[] base = splitArgs(profileArgs);
         java.util.List<String> cmd = new java.util.ArrayList<>(base.length + 12);
         cmd.add(exe);

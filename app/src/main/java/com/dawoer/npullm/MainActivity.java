@@ -1772,23 +1772,26 @@ public class MainActivity extends Activity {
             // DEDICATED slot (KeyStoreBox.ensureLocal) — never the CLI remote
             // endpoint key. The WebView sends only the switch state.
             final String apiKey = keyOn ? KeyStoreBox.ensureLocal(a.getApplicationContext()) : null;
+            // vc246 (codebase-health D1): one launch-request object threads
+            // through start and saveRebornArgs. The JS signature stays 18-arg;
+            // only the Java seams collapse. reasoningEffort is IN the spec so the
+            // swipe-away reborn path finally carries it (vc242 dropped it there).
+            LlamaServerManager.StartSpec spec = new LlamaServerManager.StartSpec(
+                    modelPath, profileId, port, ctxSize, reasoning,
+                    threads, noKvOffload, ubatchSize, sleepIdleSeconds,
+                    slotsOn, publicOn, apiKey, extraArgs,
+                    kvSel == null ? "" : kvSel, powerMode == null ? "" : powerMode,
+                    reasoningEffort,
+                    draftModel == null ? "" : draftModel,
+                    draftPMin == null ? "" : draftPMin);
             // v1.3.1: persist launch args so a swipe-away kill ("remove task")
             // can relaunch the server even if the orphan child also died.
             // (vc99: slotSavePath intentionally NOT persisted — the reborn
             // relaunch goes through LlamaServerManager.start, which re-creates
             // the dir and re-adds the flag itself. One source of truth.)
-            ServerService.saveRebornArgs(a.getApplicationContext(), modelPath, profileId,
-                    port, ctxSize, reasoning, threads, noKvOffload, ubatchSize, sleepIdleSeconds,
-                    publicOn, keyOn, kvSel == null ? "" : kvSel,
-                    powerMode == null ? "" : powerMode, extraArgs,
-                    draftModel == null ? "" : draftModel,
-                    draftPMin == null ? "" : draftPMin);
+            ServerService.saveRebornArgs(a.getApplicationContext(), spec);
             new Thread(() -> {
-                a.server.start(modelPath, profileId, port, ctxSize, reasoning,
-                        threads, noKvOffload, ubatchSize, sleepIdleSeconds, kvSel, powerMode,
-                        slotsOn,
-                        publicOn, apiKey, extraArgs, reasoningEffort,
-                        draftModel, draftPMin);
+                a.server.start(spec);
                 // T5: promote to foreground service while running
                 ServerService.start(a.getApplicationContext());
             }, "bridge-start").start();
