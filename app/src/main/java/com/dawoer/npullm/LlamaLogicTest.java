@@ -32,6 +32,7 @@ import com.dawoer.npullm.mcp.McpToolDef;
 import com.dawoer.npullm.mcp.McpToolRegistry;
 import com.dawoer.npullm.mcp.McpTrace;
 import com.dawoer.npullm.mcp.outbox.McpOutboxLogic;
+import com.dawoer.npullm.mcp.shell.McpShellLogic;
 
 /** Logic tests (run on PC JVM, no device). Same package to reach package-private classes. */
 public final class LlamaLogicTest {
@@ -173,6 +174,7 @@ public final class LlamaLogicTest {
         testVc248McpProtocol();
         testVc249StructuredProviders();
         testVc250McpOutbox();
+        testVc251McpShell();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1886,6 +1888,171 @@ public final class LlamaLogicTest {
         McpReply loose = srvLoose.handle("POST", "/mcp",
                 mcpHeaders(McpProtocol.PREFERRED_VERSION, "tools/other", null), modernBody.toString());
         eq(loose.status, 200, "vc248-C50: strict=off 时 method 不一致放行");
+    }
+
+    /** vc251 (C4): the settings write-gate + dumpsys parsers (McpShellLogic)
+     *  driven through the logic gate. This is the security boundary that
+     *  decides whether an external agent may write a `settings put` key or
+     *  read a sensitive one, plus the resolve-activity / foreground parsing
+     *  modeled on real S25 dumpsys output. Pure JVM, no network, no sleep. */
+    static void testVc251McpShell() throws Exception {
+        System.out.println("== vc251: settings write-gate + dumpsys parsers (McpShellLogic) ==");
+
+        // ---- A. validPackage ----
+        eq(McpShellLogic.validPackage("com.example"), true, "vc251-A1: 两段包名");
+        eq(McpShellLogic.validPackage("com.tencent.mm"), true, "vc251-A2: 三段包名");
+        eq(McpShellLogic.validPackage("com"), false, "vc251-A3: 一段 false");
+        eq(McpShellLogic.validPackage(".com"), false, "vc251-A4: 空首段 false");
+        eq(McpShellLogic.validPackage("com."), false, "vc251-A5: 空尾段 false");
+        eq(McpShellLogic.validPackage("com.1abc"), false, "vc251-A6: 数字开头段 false");
+        eq(McpShellLogic.validPackage("com.exa_mple"), true, "vc251-A7: 下划线允许");
+        eq(McpShellLogic.validPackage("com.exa-mple"), false, "vc251-A8: 连字符 false");
+        eq(McpShellLogic.validPackage("com.exa mple"), false, "vc251-A9: 空格 false");
+        eq(McpShellLogic.validPackage("com.中文"), false, "vc251-A10: 非 ASCII false");
+        eq(McpShellLogic.validPackage("A.B"), true, "vc251-A11: 大写段允许");
+        eq(McpShellLogic.validPackage("a.b.c.d"), true, "vc251-A12: 多段");
+        eq(McpShellLogic.validPackage(null), false, "vc251-A13: null false");
+        eq(McpShellLogic.validPackage(""), false, "vc251-A14: 空 false");
+        eq(McpShellLogic.validPackage("com." + repeat("a", 97)), false, "vc251-A15: 超 100 false");
+        eq(McpShellLogic.validPackage("com." + repeat("a", 95)), true, "vc251-A16: 恰 100 true");
+
+        // ---- B. validComponent ----
+        eq(McpShellLogic.validComponent("com.example/.MainActivity"), true, "vc251-B1: pkg/.Act");
+        eq(McpShellLogic.validComponent("com.example/com.example.MainActivity"), true, "vc251-B2: pkg/full.Act");
+        eq(McpShellLogic.validComponent("com.example/.Main"), true, "vc251-B3: pkg/.短 Act");
+        eq(McpShellLogic.validComponent(".Act"), false, "vc251-B4: 无包名 false");
+        eq(McpShellLogic.validComponent("com.example/"), false, "vc251-B5: 空 Act false");
+        eq(McpShellLogic.validComponent("com.example"), false, "vc251-B6: 无斜杠 false");
+        eq(McpShellLogic.validComponent("com.example/.My-Act"), false, "vc251-B7: 连字符 false");
+        eq(McpShellLogic.validComponent("com.example/."), false, "vc251-B8: 空体 false");
+        eq(McpShellLogic.validComponent("com.example/.Main Activity"), false, "vc251-B9: 空格 false");
+        eq(McpShellLogic.validComponent(null), false, "vc251-B10: null false");
+        eq(McpShellLogic.validComponent("com.example/" + repeat("a", 190)), false, "vc251-B11: 超 200 false");
+
+        // ---- C. expandComponent ----
+        eq(McpShellLogic.expandComponent("com.example/.MainActivity"), "com.example/com.example.MainActivity",
+                "vc251-C1: pkg/.Act 补全");
+        eq(McpShellLogic.expandComponent("com.example/com.example.MainActivity"),
+                "com.example/com.example.MainActivity", "vc251-C2: 已补全不变");
+        eq(McpShellLogic.expandComponent("com.example"), "com.example", "vc251-C3: 无斜杠不变");
+        eq(McpShellLogic.expandComponent(".MainActivity"), ".MainActivity", "vc251-C4: 开头斜杠不变");
+        eq(McpShellLogic.expandComponent(null), "", "vc251-C5: null -> 空");
+        eq(McpShellLogic.expandComponent("com.example/.A"), "com.example/com.example.A", "vc251-C6: 单字符补全");
+
+        // ---- D. parseResolveActivity ----
+        eq(McpShellLogic.parseResolveActivity(
+                "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n"
+                        + "com.android.settings/.Settings"),
+                "com.android.settings/.Settings", "vc251-D1: 两行取含 / 行");
+        eq(McpShellLogic.parseResolveActivity("com.android.settings/.Settings"),
+                "com.android.settings/.Settings", "vc251-D2: 单行");
+        eq(McpShellLogic.parseResolveActivity("priority=0 match=0x108000"), "", "vc251-D3: 全 = 行 -> 空");
+        eq(McpShellLogic.parseResolveActivity(null), "", "vc251-D4: null -> 空");
+        eq(McpShellLogic.parseResolveActivity(""), "", "vc251-D5: 空 -> 空");
+        eq(McpShellLogic.parseResolveActivity("garbage"), "", "vc251-D6: 非组件 -> 空");
+        eq(McpShellLogic.parseResolveActivity("com.a/.X\ncom.b/.Y"), "com.b/.Y", "vc251-D7: 最后一个合法组件");
+
+        // ---- E. parseForeground ----
+        eq(McpShellLogic.parseForeground(
+                "    topResumedActivity=ActivityRecord{107257118 u0 com.android.settings/.Settings t50}"),
+                "com.android.settings/.Settings", "vc251-E1: topResumedActivity");
+        eq(McpShellLogic.parseForeground("  mCurrentFocus=Window{80cfa8 u0 com.foo/com.bar.Act}"),
+                "com.foo/com.bar.Act", "vc251-E2: mCurrentFocus");
+        eq(McpShellLogic.parseForeground("ResumedActivity: ActivityRecord{abc u0 com.x/.Y}"),
+                "com.x/.Y", "vc251-E3: ResumedActivity");
+        eq(McpShellLogic.parseForeground("mFocusedApp=ActivityRecord{abc u0 com.x/.Y}"),
+                "com.x/.Y", "vc251-E4: mFocusedApp");
+        eq(McpShellLogic.parseForeground(null), "", "vc251-E5: null -> 空");
+        eq(McpShellLogic.parseForeground(""), "", "vc251-E6: 空 -> 空");
+        eq(McpShellLogic.parseForeground("no relevant line here"), "", "vc251-E7: 无匹配 -> 空");
+        eq(McpShellLogic.parseForeground(
+                "    topResumedActivity=ActivityRecord{107 u0 com.a/.X t50}\n"
+                        + "  mCurrentFocus=Window{80 u0 com.b/.Y}"),
+                "com.a/.X", "vc251-E8: 优先级 topResumed > mCurrentFocus");
+        eq(McpShellLogic.parseForeground(
+                "    topResumedActivity=ActivityRecord{107 u0 99999}\n"
+                        + "  mCurrentFocus=Window{80 u0 com.b/.Y}"),
+                "com.b/.Y", "vc251-E9: 顶层组件非法 -> 回落下一路");
+
+        // ---- F. namespace ----
+        eq(McpShellLogic.validNamespace("system"), true, "vc251-F1: system");
+        eq(McpShellLogic.validNamespace("secure"), true, "vc251-F2: secure");
+        eq(McpShellLogic.validNamespace("global"), true, "vc251-F3: global");
+        eq(McpShellLogic.validNamespace("user"), false, "vc251-F4: user false");
+        eq(McpShellLogic.validNamespace(null), false, "vc251-F5: null false");
+        eq(McpShellLogic.validNamespace("SYSTEM"), false, "vc251-F6: 大小写敏感 false");
+
+        // ---- G. writable ----
+        eq(McpShellLogic.writable("screen_brightness"), true, "vc251-G1: 白名单命中");
+        eq(McpShellLogic.writable("screen_off_timeout"), true, "vc251-G2: 白名单命中 2");
+        eq(McpShellLogic.writable("wifi_on"), false, "vc251-G3: 不在白名单 false");
+        eq(McpShellLogic.writable(null), false, "vc251-G4: null false");
+        String wl = McpShellLogic.writableList();
+        eq(wl.contains("screen_brightness"), true, "vc251-G5: 列表含首项");
+        eq(wl.contains("peak_refresh_rate"), true, "vc251-G6: 列表含末项");
+        eq(wl.contains("wifi_on"), false, "vc251-G7: 列表不含非白名单");
+        eq(wl.split(", ").length, 18, "vc251-G8: 18 项");
+
+        // ---- H. readDenied ----
+        eq(McpShellLogic.readDenied("password"), true, "vc251-H1: password 拒");
+        eq(McpShellLogic.readDenied("android_id"), true, "vc251-H2: android_id 拒");
+        eq(McpShellLogic.readDenied("serial"), true, "vc251-H3: serial 拒");
+        eq(McpShellLogic.readDenied("setup_complete"), true, "vc251-H4: setup_complete 拒");
+        eq(McpShellLogic.readDenied("my_password_store"), true, "vc251-H5: 含 password 拒");
+        eq(McpShellLogic.readDenied("adb_enabled"), true, "vc251-H6: adb_ 拒");
+        eq(McpShellLogic.readDenied("screen_brightness"), false, "vc251-H7: 普通 key 放行");
+        eq(McpShellLogic.readDenied(null), true, "vc251-H8: null 拒");
+        eq(McpShellLogic.readDenied(""), true, "vc251-H9: 空拒");
+
+        // ---- I. validKey ----
+        eq(McpShellLogic.validKey("screen_brightness"), true, "vc251-I1: 下划线");
+        eq(McpShellLogic.validKey("user_setup_complete"), true, "vc251-I2: 多下划线");
+        eq(McpShellLogic.validKey("with.dot"), true, "vc251-I3: 点");
+        eq(McpShellLogic.validKey("with-hyphen"), true, "vc251-I4: 连字符");
+        eq(McpShellLogic.validKey("UPPER"), true, "vc251-I5: 大写允许");
+        eq(McpShellLogic.validKey("with space"), false, "vc251-I6: 空格 false");
+        eq(McpShellLogic.validKey(""), false, "vc251-I7: 空 false");
+        eq(McpShellLogic.validKey(null), false, "vc251-I8: null false");
+        eq(McpShellLogic.validKey(repeat("a", 129)), false, "vc251-I9: 超 128 false");
+        eq(McpShellLogic.validKey(repeat("a", 128)), true, "vc251-I10: 恰 128 true");
+
+        // ---- J. checkValue ----
+        eq(McpShellLogic.checkValue("hello") == null, true, "vc251-J1: 普通值放行");
+        eq(McpShellLogic.checkValue("") == null, true, "vc251-J2: 空串放行（清除）");
+        eq(McpShellLogic.checkValue("a b") == null, true, "vc251-J3: 空格放行");
+        eq(McpShellLogic.checkValue(null) != null, true, "vc251-J4: null 拒绝");
+        eq(McpShellLogic.checkValue(repeat("a", 513)) != null, true, "vc251-J5: 超 512 拒绝");
+        eq(McpShellLogic.checkValue(repeat("a", 512)) == null, true, "vc251-J6: 恰 512 放行");
+        eq(McpShellLogic.checkValue("a\nb") != null, true, "vc251-J7: 换行拒绝");
+        eq(McpShellLogic.checkValue("a\tb") != null, true, "vc251-J8: 制表拒绝");
+        eq(McpShellLogic.checkValue("a\u0000b") != null, true, "vc251-J9: 控制字符拒绝");
+        eq(McpShellLogic.checkValue("a\u007fb") != null, true, "vc251-J10: DEL 拒绝");
+
+        // ---- K. writeDenyReason ----
+        eq(McpShellLogic.writeDenyReason("system", "screen_brightness") == null, true,
+                "vc251-K1: 合法写放行");
+        eq(McpShellLogic.writeDenyReason("system", "screen_off_timeout") == null, true,
+                "vc251-K2: 合法写放行 2");
+        eq(McpShellLogic.writeDenyReason("user", "screen_brightness") != null, true,
+                "vc251-K3: 非法 namespace 拒");
+        eq(McpShellLogic.writeDenyReason("system", "bad key!") != null, true,
+                "vc251-K4: 非法 key 拒");
+        String wdr = McpShellLogic.writeDenyReason("system", "password");
+        eq(wdr != null && wdr.startsWith("该 key 属敏感项"), true, "vc251-K5: 敏感 key 拒（原因带 key）");
+        eq(wdr != null && wdr.contains("password"), true, "vc251-K6: 敏感原因含 key 名");
+        String wdr2 = McpShellLogic.writeDenyReason("system", "wifi_on");
+        eq(wdr2 != null && wdr2.startsWith("该 key 不在可写白名单内"), true, "vc251-K7: 非白名单拒");
+        eq(wdr2 != null && wdr2.contains("可写项"), true, "vc251-K8: 原因带白名单说明");
+
+        // ---- L. readDenyReason ----
+        eq(McpShellLogic.readDenyReason("system", "screen_brightness") == null, true,
+                "vc251-L1: 合法读放行");
+        String rdr = McpShellLogic.readDenyReason("system", "android_id");
+        eq(rdr != null && rdr.startsWith("该 key 属敏感项，不读取"), true, "vc251-L2: 敏感读拒");
+        eq(McpShellLogic.readDenyReason("secure", "password") != null, true, "vc251-L3: secure 敏感拒");
+        eq(McpShellLogic.readDenyReason("user", "screen_brightness") != null, true,
+                "vc251-L4: 非法 namespace 读拒");
+        eq(McpShellLogic.readDenyReason("system", "bad key!") != null, true, "vc251-L5: 非法 key 读拒");
     }
 
     /** vc250 (C3): the outbox decision pipeline (McpOutboxLogic) driven through
