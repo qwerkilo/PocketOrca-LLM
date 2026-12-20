@@ -136,3 +136,17 @@ appShell-only → 界面证据由用户目视确认：
 | 安全验收 | 静态锁：`sanitizeOpenUrl` 只放行 `http://`/`https://`，`intent:`/`tel:`/`sms:`/`market:`/`file:`/`content:` 一律 null → 不导航不 toast（ADR-0009）；http(s) 放行（更新页 release URL 不受影响）。真机行为：模型输出含 `intent://`/`tel:` 链接的负向场景待模型实际输出该类链接时验证（正向 http(s) 链接打开已回归无碍） |
 
 <!-- vc245 已装机；openUrl 负向真机行为待模型输出非 http(s) 链接时顺带验证 -->
+
+## vc246（启动请求坍缩为 `StartSpec`，codebase-health D1）装机（2026-12-20）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc246.apk`，128,869,740 字节，sha256 `ae0ca0a8a6e25b44b910d3c375ade70e9b97a569baad172746bc79f5f59a2ba3`（连跑两次一致） |
+| 逻辑门 | `725 passed, 0 failed`（testVc246StartSpec 21 断言双接线 + 既有 69 个 buildCommand 调用点经 `bc(...)` 转发辅助迁移、零断言改动） |
+| 聚合门 | `qa-gate 9/9 passed`（逻辑门 / fork-verify / test-fork-gate / 4×Playwright / site-audit 0 HARD-8 SOFT / i18n 33≤33 / shellcheck / 逻辑门自测 / 漏接线自测） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true** |
+| 装机 | vc246 经 NP MCP 系统框覆盖 vc245（同证书 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`、不清数据）；首次装机系统框被拒（`INSTALL_FAILED_ABORTED: User rejected permissions`，`retrySameArguments=false`），用户在场点「允许」后成功；PackageManager 确认 **versionCode 246、versionName 1.5.5、installed true**、sizeBytes 128,869,740 与产物一致、installTime 未变（update） |
+| 运行时 | `np_apk_runtime_report` **crashDetected=false**、dropboxCrashCount=0 |
+| 行为验收 | `start()` 现在由一个 `StartSpec` 单对象驱动——「滑走杀掉→复活」路径的 `reasoningEffort` 不再丢失（`REBORN_KEYS` 16→17 槽、`readRebornArgs` 读第 17 槽、reborn relaunch 经 spec 重建）。真机复现需滑走杀掉再自动复活后看服务端 `--reasoning-effort` 是否仍在，属下次真机回归项 |
+
+<!-- vc246 已装机；reborn reasoningEffort 真机回归待下次滑走复活场景顺带验证 -->
