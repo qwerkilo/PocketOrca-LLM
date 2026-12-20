@@ -13,8 +13,20 @@ import org.json.JSONObject;
  */
 public class OpenMeteoProvider {
 
-    static final int HTTP_TIMEOUT_MS = 5000;
     static final int MAX_LINE_CHARS = 200;
+
+    /** HTTP seam (C2): real HttpFetcher in production, a stub in the gate.
+     *  Sharing SearchService.Fetcher instead of a 3rd hand-rolled
+     *  HttpURLConnection block (see QuoteProvider, D4 for the first copy). */
+    private final SearchService.Fetcher fetcher;
+
+    public OpenMeteoProvider() {
+        this(new SearchService.HttpFetcher());
+    }
+
+    public OpenMeteoProvider(SearchService.Fetcher fetcher) {
+        this.fetcher = fetcher;
+    }
 
     /** Parsed weather snapshot (named static nested class — d8 rule). */
     public static class Weather {
@@ -137,28 +149,17 @@ public class OpenMeteoProvider {
 
     // ===== HTTP (thin; worker thread only) =====
 
-    /** GET a UTF-8 JSON body; null on any failure. Never throws. */
-    static String httpGetJson(String url) {
-        java.net.HttpURLConnection c = null;
+    /** GET a UTF-8 JSON body through the injected fetcher; null on any
+     *  failure. Never throws. The caller owns the charset — the wire is
+     *  UTF-8, so the raw bytes are decoded here with UTF-8 directly instead
+     *  of trusting the Content-Type charset (which may be absent). */
+    String httpGetJson(String url) {
         try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url)
-                    .openConnection();
-            c.setConnectTimeout(HTTP_TIMEOUT_MS);
-            c.setReadTimeout(HTTP_TIMEOUT_MS);
-            c.setRequestProperty("User-Agent", SearchService.BROWSER_UA);
-            int rc = c.getResponseCode();
-            if (rc != 200) return null;
-            java.io.InputStream in = c.getInputStream();
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            in.close();
-            return new String(bo.toByteArray(), "UTF-8");
+            SearchService.FetchResult r = fetcher.get(url, "application/json");
+            if (r == null || r.code != 200 || r.body == null) return null;
+            return new String(r.body, "UTF-8");
         } catch (Throwable t) {
             return null;
-        } finally {
-            if (c != null) c.disconnect();
         }
     }
 

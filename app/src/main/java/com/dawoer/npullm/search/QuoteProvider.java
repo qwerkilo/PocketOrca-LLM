@@ -1,9 +1,5 @@
 package com.dawoer.npullm.search;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
 
 /**
@@ -38,8 +34,20 @@ public class QuoteProvider {
     static final int F_TIME = 30;
     static final int F_PCT = 32;
 
-    static final int HTTP_TIMEOUT_MS = 5000;
     static final int MAX_LINE_CHARS = 200;
+
+    /** HTTP seam (C2): real HttpFetcher in production, a stub in the gate.
+     *  Shares SearchService.Fetcher — the 2nd of 3 duplicate HTTP blocks is
+     *  retired here (OpenMeteoProvider is the 3rd; D4 made the first). */
+    private final SearchService.Fetcher fetcher;
+
+    public QuoteProvider() {
+        this(new SearchService.HttpFetcher());
+    }
+
+    public QuoteProvider(SearchService.Fetcher fetcher) {
+        this.fetcher = fetcher;
+    }
 
     /** Parsed quote (named static nested class — d8 zero-anonymous rule). */
     public static class Quote {
@@ -196,28 +204,18 @@ public class QuoteProvider {
 
     // ===== HTTP (thin; worker thread only) =====
 
-    /** GET a URL body decoded with the given charset; null on any failure.
-     *  Never throws. qt.gtimg.cn is GBK, eastmoney suggest is UTF-8. */
-    static String httpGet(String url, String charset) {
-        HttpURLConnection c = null;
+    /** GET a URL body through the injected fetcher, decoded with the given
+     *  charset; null on any failure. Never throws. The caller owns the
+     *  charset — qt.gtimg.cn is GBK, eastmoney suggest is UTF-8 — so the
+     *  bytes are decoded here with that charset directly (the Content-Type
+     *  charset is not trusted; a missing charset would mojibake GBK). */
+    String httpGet(String url, String charset) {
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(HTTP_TIMEOUT_MS);
-            c.setReadTimeout(HTTP_TIMEOUT_MS);
-            c.setRequestProperty("User-Agent", SearchService.BROWSER_UA);
-            int rc = c.getResponseCode();
-            if (rc != 200) return null;
-            InputStream in = c.getInputStream();
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            in.close();
-            return new String(bo.toByteArray(), charset);
+            SearchService.FetchResult r = fetcher.get(url, null);
+            if (r == null || r.code != 200 || r.body == null) return null;
+            return new String(r.body, charset);
         } catch (Throwable t) {
             return null;
-        } finally {
-            if (c != null) c.disconnect();
         }
     }
 

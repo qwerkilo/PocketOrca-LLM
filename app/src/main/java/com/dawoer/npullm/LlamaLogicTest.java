@@ -170,6 +170,7 @@ public final class LlamaLogicTest {
         testVc246StartSpec();
         testVc247SearchFetcher();
         testVc248McpProtocol();
+        testVc249StructuredProviders();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1883,6 +1884,132 @@ public final class LlamaLogicTest {
         McpReply loose = srvLoose.handle("POST", "/mcp",
                 mcpHeaders(McpProtocol.PREFERRED_VERSION, "tools/other", null), modernBody.toString());
         eq(loose.status, 200, "vc248-C50: strict=off 时 method 不一致放行");
+    }
+
+    /** vc249 (C2): structured-data providers run through the shared Fetcher
+     *  seam (OpenMeteoProvider/QuoteProvider/DataSources now take an injected
+     *  SearchService.Fetcher). lookup()/fetch() orchestration is driven with
+     *  the vc247 stub — no network. Verifies the two-hop weather path, the
+     *  explicit-code and name-resolution quote paths, GBK byte fidelity (the
+     *  caller decodes with its known charset, not Content-Type), the
+     *  DataSources router priority (quote > weather, no fallthrough) and
+     *  that every failure is a silent null. */
+    static void testVc249StructuredProviders() throws Exception {
+        // ---- fixtures ----
+        // vc126 live sz002415 wire shape; 34 ~-fields so f.length > F_PCT+1.
+        String[] f = new String[34];
+        for (int i = 0; i < f.length; i++) f[i] = "x";
+        f[1] = "海康威视"; f[2] = "002415"; f[3] = "32.34"; f[4] = "32.82";
+        f[30] = "20251021161400"; f[32] = "-1.46";
+        String quoteBody = "v_sz002415=\"" + String.join("~", f) + "\";";
+        byte[] quoteGbk = quoteBody.getBytes(
+                java.nio.charset.Charset.forName("GBK"));
+        String geoBody = "{\"results\":[{\"latitude\":31.2,"
+                + "\"longitude\":121.5,\"name\":\"上海\"}]}";
+        String fcBody = "{\"current\":{\"temperature_2m\":17.2,"
+                + "\"weather_code\":0},\"daily\":{\"temperature_2m_max\":"
+                + "[21.1],\"temperature_2m_min\":[14.9]}}";
+        String suggestBody = "{\"QuotationCodeTable\":{\"Data\":["
+                + "{\"Code\":\"002415\",\"Name\":\"海康威视\","
+                + "\"QuoteID\":\"0.002415\"}]}}";
+
+        // ===== A. OpenMeteoProvider.lookup: two-hop geocode -> forecast =====
+        StubFetcher ws = new StubFetcher();
+        ws.offer("https://geocoding-api.open-meteo.com/", geoBody, "UTF-8");
+        ws.offer("https://api.open-meteo.com/", fcBody, "UTF-8");
+        OpenMeteoProvider.Weather w = new OpenMeteoProvider(ws)
+                .lookup("上海天气");
+        eq(w == null, false, "vc249-A1: weather lookup non-null");
+        eq(w.city, "上海", "vc249-A2: city from geocode name");
+        eq(w.temp, "17.2", "vc249-A3: current temp");
+        eq(w.code, "0", "vc249-A4: weather code");
+        eq(w.max, "21.1", "vc249-A5: today max");
+        eq(w.min, "14.9", "vc249-A6: today min");
+        eq(ws.gets, 2, "vc249-A7: two hops (geocode + forecast)");
+        String wr = OpenMeteoProvider.render(w);
+        eq(wr.contains("〔天气〕上海") && wr.contains("17.2°C")
+                && wr.contains("晴") && wr.contains("14.9~21.1°C"), true,
+                "vc249-A8: weather render line");
+        // city-less / non-intent never hit the network
+        StubFetcher ws0 = new StubFetcher();
+        eq(new OpenMeteoProvider(ws0).lookup("天气怎么样") == null, true,
+                "vc249-A9: city-less -> null");
+        eq(ws0.gets, 0, "vc249-A10: no network on city-less");
+        eq(new OpenMeteoProvider(ws0).lookup("随便聊聊") == null, true,
+                "vc249-A11: non-weather -> null");
+        eq(ws0.gets, 0, "vc249-A12: no network on non-weather");
+        // failures are silent nulls (never throw into the search path)
+        StubFetcher wsf = new StubFetcher();
+        wsf.offerCode("https://geocoding-api.open-meteo.com/", 404, "{}");
+        eq(new OpenMeteoProvider(wsf).lookup("上海天气") == null, true,
+                "vc249-A13: geocode 404 -> null");
+        StubFetcher wst = new StubFetcher();
+        wst.throwPrefix.put("https://geocoding-api.open-meteo.com/", "boom");
+        eq(new OpenMeteoProvider(wst).lookup("上海天气") == null, true,
+                "vc249-A14: fetch throws -> null");
+        StubFetcher wsf2 = new StubFetcher();
+        wsf2.offer("https://geocoding-api.open-meteo.com/", geoBody, "UTF-8");
+        wsf2.offerCode("https://api.open-meteo.com/", 404, "{}");
+        eq(new OpenMeteoProvider(wsf2).lookup("上海天气") == null, true,
+                "vc249-A15: forecast 404 -> null");
+
+        // ===== B. QuoteProvider.lookup: explicit code (GBK fidelity) =====
+        StubFetcher qc = new StubFetcher();
+        qc.offerBytes("https://qt.gtimg.cn/q=", quoteGbk, "GBK");
+        QuoteProvider.Quote q = new QuoteProvider(qc)
+                .lookup("海康威视股价 sz002415");
+        eq(q == null, false, "vc249-B1: quote non-null");
+        eq(q.name, "海康威视", "vc249-B2: GBK-decoded name (fidelity)");
+        eq(q.code, "002415", "vc249-B3: code");
+        eq(q.price, "32.34", "vc249-B4: price");
+        eq(q.time, "10-21 16:14", "vc249-B5: wire time reformatted");
+        eq(qc.gets, 1, "vc249-B6: explicit-code path = one fetch");
+        String qr = QuoteProvider.render(q);
+        eq(qr.contains("〔行情〕海康威视") && qr.contains("002415")
+                && qr.contains("32.34") && qr.contains("-1.46%"), true,
+                "vc249-B7: quote render line");
+
+        // ===== C. QuoteProvider.lookup: name resolution (two hops) =====
+        StubFetcher qn = new StubFetcher();
+        qn.offer("https://searchapi.eastmoney.com/", suggestBody, "UTF-8");
+        qn.offerBytes("https://qt.gtimg.cn/q=", quoteGbk, "GBK");
+        QuoteProvider.Quote q2 = new QuoteProvider(qn).lookup("海康威视股价");
+        eq(q2 == null, false, "vc249-C1: name-resolved quote non-null");
+        eq(q2.name, "海康威视", "vc249-C2: resolved name");
+        eq(qn.gets, 2, "vc249-C3: suggest + quote = two hops");
+        StubFetcher qn2 = new StubFetcher();
+        qn2.offerCode("https://searchapi.eastmoney.com/", 404, "{}");
+        eq(new QuoteProvider(qn2).lookup("海康威视股价") == null, true,
+                "vc249-C4: suggest 404 -> null");
+
+        // ===== D. DataSources.structuredLine routing (fetcher overload) =====
+        // quote intent wins even when weather data is available
+        StubFetcher dsq = new StubFetcher();
+        dsq.offerBytes("https://qt.gtimg.cn/q=", quoteGbk, "GBK");
+        dsq.offer("https://geocoding-api.open-meteo.com/", geoBody, "UTF-8");
+        dsq.offer("https://api.open-meteo.com/", fcBody, "UTF-8");
+        String dql = DataSources.structuredLine(
+                "上海天气 海康威视股价 sz002415", dsq);
+        eq(dql != null && dql.contains("〔行情〕"), true,
+                "vc249-D1: quote > weather priority");
+        // weather path through the router
+        StubFetcher dsw = new StubFetcher();
+        dsw.offer("https://geocoding-api.open-meteo.com/", geoBody, "UTF-8");
+        dsw.offer("https://api.open-meteo.com/", fcBody, "UTF-8");
+        String dwl = DataSources.structuredLine("上海天气", dsw);
+        eq(dwl != null && dwl.contains("〔天气〕上海"), true,
+                "vc249-D2: weather line via router");
+        // quote intent + no quote data -> null (no fallthrough to weather)
+        StubFetcher dsm = new StubFetcher();
+        dsm.offer("https://geocoding-api.open-meteo.com/", geoBody, "UTF-8");
+        dsm.offer("https://api.open-meteo.com/", fcBody, "UTF-8");
+        eq(DataSources.structuredLine("上海天气 股价", dsm) == null, true,
+                "vc249-D3: quote path fails -> null (no weather fallthrough)");
+        // no intent -> null, no fetch
+        StubFetcher dsn = new StubFetcher();
+        eq(DataSources.structuredLine("随便聊聊", dsn) == null, true,
+                "vc249-D4: no intent -> null");
+        eq(dsn.gets, 0, "vc249-D5: no network on no intent");
     }
 
     /** vc247: stub Fetcher — canned responses by URL prefix, no network.

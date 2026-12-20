@@ -168,3 +168,22 @@ appShell-only → 界面证据由用户目视确认：
 | 行为验收 | 搜索编排（分派 / bing host 重试 / 熔断 / 合并去重 / cap / 单引擎异常隔离 / HTTP 500 软失败）由 stub Fetcher 在 PC-JVM 门内覆盖，真机联网搜索回归（`bing_cn`+`baidu`+`ddg`）待下次用户实操顺带验证——Fetcher 默认 `HttpFetcher` 保持既有 HTTP 行为，jsoup 自身网络调用已移除、charset 保真路径不变 |
 
 <!-- vc247 已装机；搜索编排真机回归待下次联网搜索实操顺带验证 -->
+
+<!-- vc248 验收（commit 待提交 + 本记录） -->
+
+## vc248（结构化数据 provider 注入 Fetcher seam，codebase-health C2）装机（2026-12-20）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc248.apk`，128,869,740 字节，sha256 `aa6a7aa9c4ad70252aa80a913abdd7236cc4cb6255f02ea1a6a0d4781499b03f`（连跑两次一致） |
+| 逻辑门 | `871 passed, 0 failed`（testVc249StructuredProviders 31 断言双接线） |
+| 聚合门 | `qa-gate 9/9 passed`（逻辑门 / fork-verify / test-fork-gate / 4×Playwright / site-audit 0 HARD-8 SOFT / i18n 33≤33 / shellcheck / 逻辑门自测 / 漏接线自测） |
+| 漏接线 | `tools/logic-gate-wiring-check.py` MUST-WIRE 0（134 main / 59 gate / EXCLUDED 75） |
+| dex 门 | `np_apk_verify_dex` **gate.pass=true / highCount=0 / errorCount=0 / safeToInstall=true / issues 0**（dex2oat 因设备无 Root/Shizuku 跳过，gate-only 静态分析即权威，与 vc247 同口径） |
+| 装机 | vc248 经系统安装确认框覆盖 vc247（同证书 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`、不清数据）；用户在场于系统框点「允许」；PackageManager 确认 **versionCode 248、versionName 1.5.5、installed true**、sizeBytes 128,869,740 与产物一致 |
+| 运行时 | `np_apk_runtime_report` **crashDetected=false**、dropboxCrashCount=0 |
+| CRaP | 三类「无断言」→ **31 门内断言**（归 testVc249StructuredProviders），`OpenMeteoProvider` 3.00 / `QuoteProvider` 4.73 / `DataSources` 3.92 全 <10 不报警，报警仍 1/13（`LlamaServerManager.buildCommand` 68.00 为 D1 单入口坍缩后的已知密度，非 vc248 引入） |
+| 行为验收 | `lookup()` 编排（OpenMeteo 两跳 6 值、Quote 显式码 **GBK 保真** + 名称解析、DataSources **quote>weather 优先** 数据缺失不回退、全失败路径 null）由 stub Fetcher 在 PC-JVM 门内覆盖。真机回归待下次用户实操顺带验证：provider HTTP 超时 5000→3000ms（HttpFetcher 常量），两者都是静默回退适配器（失败 yield null 回退普通搜索），3s 足够 |
+
+<!-- vc248 已装机；结构化数据 provider 真机回归待下次实操顺带验证（超时 5s→3s 为已知行为变化） -->
+

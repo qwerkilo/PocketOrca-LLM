@@ -1,20 +1,20 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`0884c25`（分支 `master`），采集于 2026-12-20 01:54:01 UTC。
+> 本版本：`44a02b1`（分支 `master`），采集于 2026-12-20 02:30:46 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 逻辑门断言 | 840/0 | LOGIC_GATE_RESULT: 840 passed, 0 failed |
+| 逻辑门断言 | 871/0 | LOGIC_GATE_RESULT: 871 passed, 0 failed |
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
 | site-audit HARD/SOFT | 0/8 | HARD=0 / SOFT=8（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
-| APK 确定性 sha | 6e42f0fda10b9a77d2c45f1ba014cb49ad156ca8607a2fd6874445e69038f148 | PocketOrca-LLM-v1.5.5-fork-vc247.apk |
+| APK 确定性 sha | aa6a7aa9c4ad70252aa80a913abdd7236cc4cb6255f02ea1a6a0d4781499b03f | PocketOrca-LLM-v1.5.5-fork-vc248.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
-| 漏接线数 | 0 | MUST-WIRE 集大小（133/58 main/gate，exit 0） |
+| 漏接线数 | 0 | MUST-WIRE 集大小（134/59 main/gate，exit 0） |
 | CRaP 代理报警 | 1/报警 13 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
@@ -35,10 +35,10 @@
 
 | 类 | 判定点 | 方法数 | 密度 | 门内断言 | 不可接线断言 | 缺口 | CRaP_proxy | 报警 |
 |---|---|---|---|---|---|---|---|---|
-| `DataSources` | 6 | 1 | 6.00 | 无断言 | 73 | 0 | **6.00** | — |
+| `DataSources` | 6 | 2 | 3.00 | 31 | 73 | 0 | **3.00** | — |
 | `EngineRegistry` | 54 | 14 | 3.86 | 无断言 | 151 | 0 | **3.86** | — |
-| `OpenMeteoProvider` | 52 | 9 | 5.78 | 无断言 | 64 | 0 | **5.78** | — |
-| `QuoteProvider` | 51 | 11 | 4.64 | 无断言 | 64 | 0 | **4.64** | — |
+| `OpenMeteoProvider` | 52 | 11 | 4.73 | 31 | 64 | 0 | **4.73** | — |
+| `QuoteProvider` | 51 | 13 | 3.92 | 31 | 64 | 0 | **3.92** | — |
 | `SearchController` | 10 | 9 | 1.11 | 无断言 | 119 | 0 | **1.11** | — |
 | `SearchServer` | 46 | 17 | 2.71 | 24 | 235 | 0 | **2.71** | — |
 | `SpeedTester` | 22 | 4 | 5.50 | 无断言 | 24 | 0 | **5.50** | — |
@@ -58,10 +58,10 @@
 
 | 类 | 门内测试方法 | 门内断言 | 未接线测试（不可接线→计入覆盖） |
 |---|---|---|---|
-| `DataSources` | 无 | 无断言 | testVc126, testVc127Wiring（73 断言） |
+| `DataSources` | testVc249StructuredProviders | 31 | testVc126, testVc127Wiring（73 断言） |
 | `EngineRegistry` | 无 | 无断言 | testVc123Engines, testVc126（151 断言） |
-| `OpenMeteoProvider` | 无 | 无断言 | testVc126（64 断言） |
-| `QuoteProvider` | 无 | 无断言 | testVc126（64 断言） |
+| `OpenMeteoProvider` | testVc249StructuredProviders | 31 | testVc126（64 断言） |
+| `QuoteProvider` | testVc249StructuredProviders | 31 | testVc126（64 断言） |
 | `SearchController` | 无 | 无断言 | testVc122WebSearch, testVc133Batch4（119 断言） |
 | `SearchServer` | testVc135SearxngSchema | 24 | testVc122WebSearch, testVc123Engines, testVc124Engines, testVc127Wiring, testVc133Batch4（235 断言） |
 | `SpeedTester` | 无 | 无断言 | testVc130（24 断言） |

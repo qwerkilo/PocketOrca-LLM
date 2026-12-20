@@ -10,13 +10,20 @@ package com.dawoer.npullm.search;
  */
 public class DataSources {
 
-    /** Route + fetch + render. Returns one structured line (≤200 chars)
-     *  or null (= no structured result, plain search proceeds). */
+    /** Route + fetch + render with the production HTTP fetcher. */
     public static String structuredLine(String query) {
+        return structuredLine(query, new SearchService.HttpFetcher());
+    }
+
+    /** Route + fetch + render. Returns one structured line (≤200 chars)
+     *  or null (= no structured result, plain search proceeds). The
+     *  fetcher is injected so the gate can drive lookup()/fetch() without
+     *  network (C2); production uses HttpFetcher. */
+    public static String structuredLine(String query, SearchService.Fetcher fetcher) {
         if (query == null) return null;
         String q = query.trim();
         if (q.length() == 0) return null;
-        QuoteProvider qp = new QuoteProvider();
+        QuoteProvider qp = new QuoteProvider(fetcher);
         if (QuoteProvider.isQuoteIntent(q)) {
             try {
                 return QuoteProvider.render(qp.lookup(q));
@@ -27,7 +34,7 @@ public class DataSources {
         if (OpenMeteoProvider.isWeatherIntent(q)) {
             try {
                 return OpenMeteoProvider.render(
-                        new OpenMeteoProvider().lookup(q));
+                        new OpenMeteoProvider(fetcher).lookup(q));
             } catch (Throwable t) {
                 return null;
             }
