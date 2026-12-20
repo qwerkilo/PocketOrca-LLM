@@ -78,7 +78,7 @@ the exclusion rationale stays auditable in the report.
 Nothing here is inferred from a directory glob: every entry is named below so a
 reviewer can see exactly what is scored and why.
 
-Scored (WHITELIST, 18 units):
+Scored (WHITELIST, 24 units):
   search/DataSources         no android. refs; static data tables
   search/EngineRegistry      no android. refs; engine table + channel matching
   search/OpenMeteoProvider   no android. refs; HTTP+JSON only
@@ -106,6 +106,18 @@ Scored (WHITELIST, 18 units):
                              >=7-digit redaction, silent write-failure swallow)
    rag/RagServer              extends NanoHTTPD (JVM); serve() dispatch/key-gate/
                               params (vc253 RagApi seam makes it gate-testable)
+  mcp/McpFormat              no android. refs; number/type/scope/clip pure logic
+                             (vc254: 号码入口校验 + 三张 type→标签 + scope 宁可
+                             少给不可误开 + 长文本截断)
+  mcp/McpRedact              no android. refs; 4–8 位连续数字脱敏（验证码资损
+                             防线，vc254）
+  mcp/McpResult              no android. refs; tools/call 结果体契约（绝不静默
+                             失败：isError + 非空 content + 固定 reason 词表）
+  mcp/McpProtocol            no android. refs; 两代版本判定 + 常量表（vc254）
+  mcp/McpReply               no android. refs; 响应体恒 application/json + 显式
+                             charset（vc204 修复，vc254 锁）
+  mcp/McpTrace               no android. refs; 调用轨迹（只存参数 hash 不存原
+                             文，codeOf 固定词表码防泄漏，vc254）
   LlamaServerManager.buildCommand   the 5-overload argv builder is pure logic;
                              the rest of the class drives services/binder and is
                              excluded.  Whole-class carve is impossible here
@@ -161,6 +173,12 @@ WHITELIST = [
     ("McpDiagLogic",       "class",  "app/src/main/java/com/dawoer/npullm/mcp/diag/McpDiagLogic.java", None, "vc252: no android. ref; env self-diagnosis pure logic (verdict/nextSteps/endpointBrief)"),
     ("McpTraceFile",       "class",  "app/src/main/java/com/dawoer/npullm/mcp/diag/McpTraceFile.java", None, "vc252: no android. ref; bounded JSONL trace (redact/tail/rotate)"),
     ("RagServer",          "class",  "app/src/main/java/com/dawoer/npullm/rag/RagServer.java",        None, "vc253: extends NanoHTTPD (JVM), no android. ref; serve() dispatch/key-gate/params now gate-testable via RagApi seam"),
+    ("McpFormat",          "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpFormat.java",        None, "vc254: no android. ref; number/type/scope/clip pure logic"),
+    ("McpRedact",          "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpRedact.java",        None, "vc254: no android. ref; 4-8 digit redaction (验证码资损防线)"),
+    ("McpResult",          "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpResult.java",        None, "vc254: no android. ref; tools/call result body contract (never-silent-failure)"),
+    ("McpProtocol",        "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpProtocol.java",      None, "vc254: no android. ref; two-generation version predicates + constants"),
+    ("McpReply",           "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpReply.java",         None, "vc254: no android. ref; response body always JSON + explicit charset"),
+    ("McpTrace",           "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpTrace.java",         None, "vc254: no android. ref; call trace (args hash only, codeOf fixed vocabulary)"),
     ("LlamaServerManager.buildCommand", "method", "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java", "buildCommand", "the argv builder is pure logic; the rest of the class drives services/binder and is excluded"),
 ]
 

@@ -22,9 +22,11 @@ import com.dawoer.npullm.mcp.notif.NotifConfig;
 import com.dawoer.npullm.mcp.notif.NotifModel;
 import com.dawoer.npullm.mcp.notif.NotifPipeline;
 import com.dawoer.npullm.mcp.McpAuth;
+import com.dawoer.npullm.mcp.McpFormat;
 import com.dawoer.npullm.mcp.McpParamCheck;
 import com.dawoer.npullm.mcp.McpProtocol;
 import com.dawoer.npullm.mcp.McpRateLimit;
+import com.dawoer.npullm.mcp.McpRedact;
 import com.dawoer.npullm.mcp.McpReply;
 import com.dawoer.npullm.mcp.McpResult;
 import com.dawoer.npullm.mcp.McpServer;
@@ -183,6 +185,7 @@ public final class LlamaLogicTest {
         testVc251McpShell();
         testVc252McpDiag();
         testVc253RagServer();
+        testVc254McpDataLayer();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -2187,6 +2190,190 @@ public final class LlamaLogicTest {
                 "{\"query\":\"x\"}"))), 500, "vc253-F1: null svc 路由 500");
         eq(respBody(nul.serve(new RagSess("/v1/rag/search", POST, null, null,
                 "{\"query\":\"x\"}"))).contains("\"ok\":false"), true, "vc253-F2: 500 带 ok:false");
+    }
+
+    /** vc254: 收线用的 McpTrace Sink stub（trace 落不进 logcat，纯 JVM 里自己收集）。 */
+    static final class McpSinkStub implements McpTrace.Sink {
+        final java.util.List<String> lines = new java.util.ArrayList<String>();
+        public void line(String msg) { lines.add(msg); }
+    }
+
+    /** vc254: MCP 协议数据层（McpFormat / McpRedact / McpResult / McpProtocol /
+     *  McpReply / McpTrace）驱动。vc248 只驱动了协议处理器三件（McpServer /
+     *  McpAuth / McpParamCheck），数据层整片零覆盖——而它承载的都是安全契约：
+     *  号码入口校验、type→标签映射、scope「宁可少给不可误开」、验证码脱敏（资损
+     *  防线）、结果体「绝不静默失败」词表、两代版本判定、响应体 charset 恒 UTF-8、
+     *  trace 只存参数 hash 不存原文。纯 JVM、零网络、零 sleep。 */
+    static void testVc254McpDataLayer() throws Exception {
+        System.out.println("== vc254: MCP protocol data layer (McpFormat/McpRedact/McpResult/McpProtocol/McpReply/McpTrace) ==");
+
+        // ---- A. McpFormat.normalizeNumber：只留数字与前导 +，去空格/横线/括号 ----
+        eq(McpFormat.normalizeNumber("138-0000-1234"), "13800001234", "vc254-A1: 横线全剥");
+        eq(McpFormat.normalizeNumber("+86 138 0000 1234"), "+8613800001234", "vc254-A2: 空格剥 + 前导 + 保留");
+        eq(McpFormat.normalizeNumber("(010)1234567"), "0101234567", "vc254-A3: 括号剥");
+        eq(McpFormat.normalizeNumber("13a8b0000-1234"), "13800001234", "vc254-A4: 非法字符丢、数字顺序不变");
+        eq(McpFormat.normalizeNumber("86 138"), "86138", "vc254-A5: 非首位的 + 丢");
+        eq(McpFormat.normalizeNumber(null), "", "vc254-A6: null → 空串");
+        eq(McpFormat.normalizeNumber(""), "", "vc254-A7: 空串 → 空串");
+        eq(McpFormat.normalizeNumber("  "), "", "vc254-A8: 全空白 → 空串");
+
+        // ---- B. McpFormat.looksLikeNumber：规范化后 5–20 位 ----
+        eq(McpFormat.looksLikeNumber("13800001234"), true, "vc254-B1: 11 位手机号");
+        eq(McpFormat.looksLikeNumber("+8613800001234"), true, "vc254-B2: 国际前缀");
+        eq(McpFormat.looksLikeNumber("0101234567"), true, "vc254-B3: 固话 10 位");
+        eq(McpFormat.looksLikeNumber("12345"), true, "vc254-B4: 5 位下界");
+        eq(McpFormat.looksLikeNumber("1234"), false, "vc254-B5: 4 位不够");
+        eq(McpFormat.looksLikeNumber("123456789012345678901"), false, "vc254-B6: 21 位超上界");
+        eq(McpFormat.looksLikeNumber(null), false, "vc254-B7: null 不像号码");
+        eq(McpFormat.looksLikeNumber("abc"), false, "vc254-B8: 无数字不像号码");
+
+        // ---- C. 三张 type→标签映射表 ----
+        eq(McpFormat.smsTypeLabel(1), "inbox", "vc254-C1: sms 1=收件");
+        eq(McpFormat.smsTypeLabel(2), "sent", "vc254-C2: sms 2=发出");
+        eq(McpFormat.smsTypeLabel(3), "draft", "vc254-C3: sms 3=草稿");
+        eq(McpFormat.smsTypeLabel(4), "outbox", "vc254-C4: sms 4=待发");
+        eq(McpFormat.smsTypeLabel(5), "failed", "vc254-C5: sms 5=失败");
+        eq(McpFormat.smsTypeLabel(6), "queued", "vc254-C6: sms 6=队列");
+        eq(McpFormat.smsTypeLabel(9), "unknown", "vc254-C7: sms 未知 → unknown");
+        eq(McpFormat.smsTypeLabel(0), "unknown", "vc254-C8: sms 0 → unknown");
+        eq(McpFormat.callTypeLabel(1), "incoming", "vc254-C9: call 1=来电");
+        eq(McpFormat.callTypeLabel(3), "missed", "vc254-C10: call 3=未接");
+        eq(McpFormat.callTypeLabel(6), "blocked", "vc254-C11: call 6=拦截");
+        eq(McpFormat.callTypeLabel(9), "unknown", "vc254-C12: call 未知 → unknown");
+        eq(McpFormat.phoneTypeLabel(1), "home", "vc254-C13: phone 1=住宅");
+        eq(McpFormat.phoneTypeLabel(2), "mobile", "vc254-C14: phone 2=手机");
+        eq(McpFormat.phoneTypeLabel(3), "work", "vc254-C15: phone 3=工作");
+        eq(McpFormat.phoneTypeLabel(4), "fax", "vc254-C16: phone 4=传真");
+        eq(McpFormat.phoneTypeLabel(5), "other", "vc254-C17: phone 5 未定义 → other");
+        eq(McpFormat.phoneTypeLabel(7), "other", "vc254-C18: phone 7=other");
+        eq(McpFormat.phoneTypeLabel(9), "other", "vc254-C19: phone 未知 → other");
+
+        // ---- D. scopeEnabled：宁可少给工具，不可误开不可逆 ----
+        eq(McpFormat.scopeEnabled("{\"sms\":true}", "sms"), true, "vc254-D1: 显式 true");
+        eq(McpFormat.scopeEnabled("{\"sms\":false}", "sms"), false, "vc254-D2: 显式 false");
+        eq(McpFormat.scopeEnabled("{}", "sms"), false, "vc254-D3: 缺键 → 关");
+        eq(McpFormat.scopeEnabled("{\"sms\":1}", "sms"), false, "vc254-D4: 非布尔 → 关");
+        eq(McpFormat.scopeEnabled("not json", "sms"), false, "vc254-D5: 坏 JSON → 关");
+        eq(McpFormat.scopeEnabled(null, "sms"), false, "vc254-D6: null json → 关");
+        eq(McpFormat.scopeEnabled("", "sms"), false, "vc254-D7: 空串 json → 关");
+        eq(McpFormat.scopeEnabled("{\"sms\":true}", null), false, "vc254-D8: null scope → 关");
+
+        // ---- E. clip 截断兜底 ----
+        eq(McpFormat.clip("abcdef", 3), "abc…", "vc254-E1: 截断带省略号");
+        eq(McpFormat.clip("abc", 3), "abc", "vc254-E2: 长度等于 max 不截");
+        eq(McpFormat.clip("abc", 5), "abc", "vc254-E3: max 更长不截");
+        eq(McpFormat.clip("abc", 0), "abc", "vc254-E4: max<=0 原样返回");
+        eq(McpFormat.clip("abc", -1), "abc", "vc254-E5: max 负数原样返回");
+        eq(McpFormat.clip(null, 3), "", "vc254-E6: null → 空串");
+
+        // ---- F. McpRedact：验证码资损防线（4–8 位连续数字） ----
+        eq(McpRedact.mask("验证码 123456 请填入"), "验证码 **** 请填入", "vc254-F1: 6 位验证码打码");
+        eq(McpRedact.mask("订单 998"), "订单 998", "vc254-F2: 3 位不打");
+        eq(McpRedact.mask("转账 1234567890 元"), "转账 1234567890 元", "vc254-F3: 10 位不打（超出 8）");
+        eq(McpRedact.mask("密码 1234"), "密码 ****", "vc254-F4: 4 位下界打");
+        eq(McpRedact.mask("密码 12345678"), "密码 ****", "vc254-F5: 8 位上界打");
+        eq(McpRedact.mask(null) == null, true, "vc254-F6: null 原样返回");
+        eq(McpRedact.mask(""), "", "vc254-F7: 空串原样返回");
+        eq(McpRedact.mask("短信内容没有数字"), "短信内容没有数字", "vc254-F8: 无数字不动");
+        eq(McpRedact.maybeMask("验证码 123456", true), "验证码 123456", "vc254-F9: include_sensitive 给原文");
+        eq(McpRedact.maybeMask("验证码 123456", false), "验证码 ****", "vc254-F10: 默认打码");
+
+        // ---- G. McpResult：结果体「绝不静默失败」契约 ----
+        McpResult t1 = McpResult.text("hi");
+        eq(t1.isError, false, "vc254-G1: text 非错误");
+        eq(t1.content.length(), 1, "vc254-G2: text 单元素");
+        eq(t1.content.getJSONObject(0).getString("type"), "text", "vc254-G3: type=text");
+        eq(t1.content.getJSONObject(0).getString("text"), "hi", "vc254-G4: text 原样");
+        eq(McpResult.text(null).content.getJSONObject(0).getString("text"), "", "vc254-G5: null text → 空串");
+        eq(McpResult.json(new org.json.JSONObject("{\"a\":1}")).content.getJSONObject(0).getString("text"), "{\"a\":1}",
+                "vc254-G6: json → text(obj.toString)");
+        eq(McpResult.json(null).content.getJSONObject(0).getString("text"), "{}", "vc254-G7: null obj → {}");
+        McpResult im = McpResult.image(null, null);
+        eq(im.content.getJSONObject(0).getString("type"), "image", "vc254-G8: image type");
+        eq(im.content.getJSONObject(0).getString("mimeType"), "image/png", "vc254-G9: null mimeType 回落 image/png");
+        eq(im.content.getJSONObject(0).getString("data"), "", "vc254-G10: null base64 → 空串");
+        McpResult iw = McpResult.imageWithMeta(null, "QUJD", new org.json.JSONObject("{\"w\":100}"));
+        eq(iw.content.length(), 2, "vc254-G11: imageWithMeta = 图 + 元信息两元素");
+        eq(iw.content.getJSONObject(1).getString("type"), "text", "vc254-G12: 元信息是 text 块");
+        eq(iw.content.getJSONObject(1).getString("text"), "{\"w\":100}", "vc254-G13: 元信息原文");
+        eq(McpResult.imageWithMeta(null, "QUJD", null).content.length(), 1, "vc254-G14: null meta 只有图");
+        McpResult er = McpResult.error("PERMISSION_DENIED", "没有通知权限");
+        eq(er.isError, true, "vc254-G15: error isError=true");
+        eq(er.content.getJSONObject(0).getString("text"), "PERMISSION_DENIED: 没有通知权限",
+                "vc254-G16: reason + 人话");
+        eq(McpResult.error("NOT_FOUND", null).content.getJSONObject(0).getString("text"), "NOT_FOUND: ",
+                "vc254-G17: null human 落空串");
+
+        // ---- H. McpProtocol：两代版本判定与常量契约 ----
+        eq(McpProtocol.isHandshake("2024-11-05"), true, "vc254-H1: 最老握手版");
+        eq(McpProtocol.isHandshake("2025-03-26"), true, "vc254-H2: 中间版");
+        eq(McpProtocol.isHandshake("2025-06-18"), true, "vc254-H3: 回落版");
+        eq(McpProtocol.isHandshake("2025-11-25"), true, "vc254-H4: 握手末版");
+        eq(McpProtocol.isHandshake("2026-07-28"), false, "vc254-H5: 现代版不算握手");
+        eq(McpProtocol.isHandshake("1999-01-01"), false, "vc254-H6: 未知版本不算握手");
+        eq(McpProtocol.isHandshake(null), false, "vc254-H7: null 不算握手");
+        eq(McpProtocol.isModern("2026-07-28"), true, "vc254-H8: 现代版命中");
+        eq(McpProtocol.isModern("2025-11-25"), false, "vc254-H9: 握手版不算现代");
+        eq(McpProtocol.isModern(null), false, "vc254-H10: null 不算现代");
+        eq(McpProtocol.allVersions().length, 5, "vc254-H11: 4 握手 + 1 现代");
+        eq(McpProtocol.HANDSHAKE_FALLBACK, "2025-06-18", "vc254-H12: 回落版本常量");
+        eq(McpProtocol.PREFERRED_VERSION, "2026-07-28", "vc254-H13: 首选版本常量");
+        eq(McpProtocol.ERR_HEADER_MISMATCH, -32020, "vc254-H14: 头失配错误码");
+        eq(McpProtocol.ERR_MISSING_CAPABILITY, -32021, "vc254-H15: 缺能力错误码");
+        eq(McpProtocol.ERR_UNSUPPORTED_VERSION, -32022, "vc254-H16: 不支持版本错误码");
+
+        // ---- I. McpReply：恒 application/json + 显式 charset（vc204 修复） ----
+        eq(McpReply.JSON, "application/json; charset=utf-8", "vc254-I1: JSON 常量带 charset");
+        McpReply r200 = McpReply.json("{}");
+        eq(r200.status, 200, "vc254-I2: json(body) 默认 200");
+        eq(r200.contentType, McpReply.JSON, "vc254-I3: json 内容类型");
+        eq(r200.body, "{}", "vc254-I4: json 保留 body");
+        eq(McpReply.json(401, "unauthorized").status, 401, "vc254-I5: json(status, body)");
+        McpReply emp = McpReply.empty(202);
+        eq(emp.status, 202, "vc254-I6: empty 状态码");
+        eq(emp.body, "", "vc254-I7: empty body 空串");
+        eq(McpReply.empty(405).contentType, McpReply.JSON, "vc254-I8: empty 仍 JSON");
+        eq(new McpReply(404, McpReply.JSON, null).body, "", "vc254-I9: null body → 空串");
+
+        // ---- J. McpTrace：只存参数 hash 不存原文 + codeOf 固定词表码 ----
+        McpSinkStub sink = new McpSinkStub();
+        McpTrace tr = new McpTrace(sink);
+        tr.call("sms.send", "{\"a\":1}", true, 12);
+        eq(sink.lines.size(), 1, "vc254-J1: 一次调用一行");
+        eq(sink.lines.get(0).startsWith("tool=sms.send args="), true, "vc254-J2: tool 名在前");
+        eq(sink.lines.get(0).contains("ms=12 ok=true"), true, "vc254-J3: ms/ok 进线");
+        eq(sink.lines.get(0).contains("{"), false, "vc254-J4: 原文参数不进日志");
+        eq(sink.lines.get(0).contains("code="), false, "vc254-J5: 无 code 不拼 code 段");
+        tr.tool("sms.send", "{}", false, 3, "PERMISSION_DENIED", "err");
+        eq(sink.lines.get(1).contains("code=PERMISSION_DENIED"), true, "vc254-J6: 带 code 段");
+        eq(sink.lines.get(1).contains("ok=false"), true, "vc254-J7: 失败标记");
+        McpTrace trNull = new McpTrace(null);
+        trNull.call("x", "{}", true, 1);
+        trNull.proto("hello");
+        eq(true, true, "vc254-J8: null sink 不抛异常");
+        eq(tr.file() == null, true, "vc254-J9: 无文件构造 file()=null");
+        McpSinkStub pSink = new McpSinkStub();
+        McpTrace ptr = new McpTrace(pSink);
+        ptr.proto("notice");
+        eq(pSink.lines.get(0), "proto: notice", "vc254-J10: proto 前缀");
+        ptr.protoError(401, -32700, "bad key");
+        eq(pSink.lines.get(1), "proto: http=401 code=-32700 bad key", "vc254-J11: protoError 形态");
+        McpSinkStub eSink = new McpSinkStub();
+        new McpTrace(eSink).protoError(500, -32603, null);
+        eq(eSink.lines.get(0), "proto: http=500 code=-32603 ", "vc254-J12: null message 落空串");
+        eq(McpTrace.codeOf(McpResult.error("PERMISSION_DENIED", "人话")), "PERMISSION_DENIED",
+                "vc254-J13: codeOf 抽词表码");
+        eq(McpTrace.codeOf(McpResult.text("hi")), "", "vc254-J14: 成功 → 空码");
+        eq(McpTrace.codeOf(null), "", "vc254-J15: null 结果 → 空码");
+        eq(McpTrace.codeOf(McpResult.error("TOO_LONG_CODE_NAME_BEYOND_LIMIT", "x")), "",
+                "vc254-J16: 超 24 字符不回码");
+        eq(McpTrace.codeOf(McpResult.error("has123", "x")), "", "vc254-J17: 含数字/小写不回码");
+        eq(McpTrace.codeOf(McpResult.error("PERMISSION_DENIED", "")), "PERMISSION_DENIED",
+                "vc254-J18: 空人话仍可抽码");
+        eq(McpTrace.errText(McpResult.error("NOT_FOUND", "没找到")), "NOT_FOUND: 没找到",
+                "vc254-J19: errText 给全文");
+        eq(McpTrace.errText(McpResult.text("hi")), "", "vc254-J20: 成功无错误文本");
+        eq(McpTrace.errText(null), "", "vc254-J21: null 无错误文本");
     }
 
     /** vc253: 记录实参的 RagApi stub（生产里是 RagService，Android 绑构造不出来）。 */
