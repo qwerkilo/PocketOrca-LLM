@@ -150,3 +150,21 @@ appShell-only → 界面证据由用户目视确认：
 | 行为验收 | `start()` 现在由一个 `StartSpec` 单对象驱动——「滑走杀掉→复活」路径的 `reasoningEffort` 不再丢失（`REBORN_KEYS` 16→17 槽、`readRebornArgs` 读第 17 槽、reborn relaunch 经 spec 重建）。真机复现需滑走杀掉再自动复活后看服务端 `--reasoning-effort` 是否仍在，属下次真机回归项 |
 
 <!-- vc246 已装机；reborn reasoningEffort 真机回归待下次滑走复活场景顺带验证 -->
+
+<!-- vc247 验收（commit e0ff06d + 本记录） -->
+
+## vc247（SearchService HTTP seam，codebase-health D4）装机（2026-12-20）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc247.apk`，128,869,740 字节，sha256 `6e42f0fda10b9a77d2c45f1ba014cb49ad156ca8607a2fd6874445e69038f148`（连跑两次一致） |
+| 逻辑门 | `755 passed, 0 failed`（testVc247SearchFetcher 28 断言双接线 + vc129A 两条源码断言同步到 Fetcher 字节解析） |
+| 聚合门 | `qa-gate 9/9 passed`（逻辑门 / fork-verify / test-fork-gate / 4×Playwright / site-audit 0 HARD-8 SOFT / i18n 33≤33 / shellcheck / 逻辑门自测 / 漏接线自测） |
+| 漏接线 | `tools/logic-gate-wiring-check.py` MUST-WIRE 0（132 main / 57 gate / EXCLUDED 75） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true / 0 issues** |
+| 装机 | vc247 经 NP MCP 系统框覆盖 vc246（同证书 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`、不清数据）；首次系统框被拒（`INSTALL_FAILED_ABORTED: User rejected permissions`，MIUI 纯净模式未放行、`retrySameArguments=false`），用户在场点「允许」后成功；PackageManager 确认 **versionCode 247、versionName 1.5.5、installed true**、sizeBytes 128,869,740 与产物一致、installTime 未变（update） |
+| 运行时 | `np_apk_runtime_report` **crashDetected=false**、dropboxCrashCount=0（logcat 缓冲为 app-shell 观察受限、DropBox 后端不可读——与 vc246 同口径，属设备限制非崩溃） |
+| CRaP | `SearchService` 由 EXCLUDED 移入计分：**4.81**（279 判定点/58 方法、密度 4.81；125 门内断言 + 323 不可接线断言计入覆盖 → 缺口 0），报警 1/10 不变（`LlamaServerManager.buildCommand` 68.00 为 D1 单入口坍缩后的真实密度，非 vc247 引入） |
+| 行为验收 | 搜索编排（分派 / bing host 重试 / 熔断 / 合并去重 / cap / 单引擎异常隔离 / HTTP 500 软失败）由 stub Fetcher 在 PC-JVM 门内覆盖，真机联网搜索回归（`bing_cn`+`baidu`+`ddg`）待下次用户实操顺带验证——Fetcher 默认 `HttpFetcher` 保持既有 HTTP 行为，jsoup 自身网络调用已移除、charset 保真路径不变 |
+
+<!-- vc247 已装机；搜索编排真机回归待下次联网搜索实操顺带验证 -->
