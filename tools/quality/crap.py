@@ -78,7 +78,7 @@ the exclusion rationale stays auditable in the report.
 Nothing here is inferred from a directory glob: every entry is named below so a
 reviewer can see exactly what is scored and why.
 
-Scored (WHITELIST, 17 units):
+Scored (WHITELIST, 18 units):
   search/DataSources         no android. refs; static data tables
   search/EngineRegistry      no android. refs; engine table + channel matching
   search/OpenMeteoProvider   no android. refs; HTTP+JSON only
@@ -104,6 +104,8 @@ Scored (WHITELIST, 17 units):
                              (ready/degraded/blocked + ordered repair steps)
   mcp/diag/McpTraceFile      no android. refs; bounded JSONL trace (512B line cap,
                              >=7-digit redaction, silent write-failure swallow)
+   rag/RagServer              extends NanoHTTPD (JVM); serve() dispatch/key-gate/
+                              params (vc253 RagApi seam makes it gate-testable)
   LlamaServerManager.buildCommand   the 5-overload argv builder is pure logic;
                              the rest of the class drives services/binder and is
                              excluded.  Whole-class carve is impossible here
@@ -158,6 +160,7 @@ WHITELIST = [
     ("McpShellLogic",      "class",  "app/src/main/java/com/dawoer/npullm/mcp/shell/McpShellLogic.java", None, "vc251: no android. ref; settings write-gate + dumpsys parsers pure logic"),
     ("McpDiagLogic",       "class",  "app/src/main/java/com/dawoer/npullm/mcp/diag/McpDiagLogic.java", None, "vc252: no android. ref; env self-diagnosis pure logic (verdict/nextSteps/endpointBrief)"),
     ("McpTraceFile",       "class",  "app/src/main/java/com/dawoer/npullm/mcp/diag/McpTraceFile.java", None, "vc252: no android. ref; bounded JSONL trace (redact/tail/rotate)"),
+    ("RagServer",          "class",  "app/src/main/java/com/dawoer/npullm/rag/RagServer.java",        None, "vc253: extends NanoHTTPD (JVM), no android. ref; serve() dispatch/key-gate/params now gate-testable via RagApi seam"),
     ("LlamaServerManager.buildCommand", "method", "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java", "buildCommand", "the argv builder is pure logic; the rest of the class drives services/binder and is excluded"),
 ]
 

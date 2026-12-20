@@ -187,3 +187,21 @@ appShell-only → 界面证据由用户目视确认：
 
 <!-- vc248 已装机；结构化数据 provider 真机回归待下次实操顺带验证（超时 5s→3s 为已知行为变化） -->
 
+
+<!-- vc249 验收（commit 待提交 + 本记录） -->
+
+## vc249（RAG HTTP dispatch 可测化，codebase-health 第三轮 C5）装机（2026-12-20）
+
+| 步骤 | 结果 |
+|---|---|
+| 产物 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc249.apk`，128,869,740 字节，sha256 `4dc4af40c1550d6738181ec223e4425711ab600e1038df54f5448fad65f0fc06`（连跑两次一致） |
+| 逻辑门 | `1297 passed, 0 failed`（testVc253RagServer 59 断言双接线） |
+| 聚合门 | `qa-gate 9/9 passed`（逻辑门 / fork-verify / test-fork-gate / 4×Playwright / site-audit 0 HARD / i18n / shellcheck / 逻辑门自测 / 漏接线自测） |
+| 漏接线 | `tools/logic-gate-wiring-check.py` MUST-WIRE 0（138 main / 63 gate） |
+| dex 门 | `np_apk_verify_dex` **verdict=go / safeToInstall=true / highCount=0 / errorCount=0 / issues 0**（dex2oat 因设备无 Root/Shizuku 跳过，gate-only 静态分析即权威，与 vc247/vc248 同口径） |
+| 装机 | vc249 经系统安装确认框覆盖 vc248（同证书 `de9cee63…`、不清数据——installTime 未变）；PackageManager 确认 **versionCode 249、versionName 1.5.5、installed true、enabled true**、sizeBytes 128,869,740 与产物一致 |
+| 运行时 | `np_apk_runtime_report` **crashDetected=false**、dropboxCrashCount=0（ui 截屏/层级为无 Root/Shizuku 观察受限，与 vc246–vc248 同口径；crashDetected+dropbox 为权威判据） |
+| CRaP | `rag/RagServer` 加白名单 17→**18 单元**：4.21（59 dp/14 方法）不报警，报警仍 1/18（`LlamaServerManager.buildCommand` 68.00 为 D1 单入口坍缩后的已知密度，非 vc249 引入） |
+| 行为验收 | `serve()` 全路由矩阵 + key 门三通道 + GET/POST 参数契约（vc159 `min_score` GET 曾静默忽略，现已锁到实参）由 stub `IHTTPSession` + `RagApiStub` 在 PC-JVM 门内覆盖；生产行为不变（唯一调用点 `RagForegroundService:90` 传的仍是 `RagService`，它是 `RagApi` 实现） |
+
+<!-- vc249 已装机；RAG 服务真机回归（/v1/rag/search GET+POST、/v1/embeddings 透传）待下次用户实操顺带验证 -->

@@ -38,14 +38,14 @@ public class RagServer extends NanoHTTPD {
      */
     public static final String PROTO_VERSION = "vc159-rag1";
 
-    private volatile RagService svc;
+    private volatile RagApi svc;
     private volatile String apiKey = "";
 
-    public RagServer(RagService s) {
+    public RagServer(RagApi s) {
         this(s, RagConfig.port());
     }
 
-    public RagServer(RagService s, int port) {
+    public RagServer(RagApi s, int port) {
         super(port);
         this.svc = s;
     }
@@ -221,7 +221,9 @@ public class RagServer extends NanoHTTPD {
                 return plain(Response.Status.BAD_REQUEST,
                         "{\"error\":\"\\\"input\\\" must be a non-empty string\"}");
             }
-            RagService s = svc;
+            // /v1/embeddings 的透传需要 RagEmbedClient（不进窄接口 RagApi），
+            // 生产里 svc 恒为 RagService；逻辑门的 stub 不是，走 503 分支。
+            RagService s = svc instanceof RagService ? (RagService) svc : null;
             if (s == null || !s.embedClient().ensureUp()) {
                 return plain(Response.Status.SERVICE_UNAVAILABLE,
                         "{\"error\":\"embedding backend unavailable\"}");

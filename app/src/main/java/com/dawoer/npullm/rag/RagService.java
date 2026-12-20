@@ -18,7 +18,7 @@ import java.util.Map;
  * RagForegroundService。这样 JVM 侧可测的部分（分块/向量/指纹）完全不需要
  * Android，Android 侧的逻辑也不互相缠。
  */
-public final class RagService {
+public final class RagService implements RagApi {
 
     private static volatile RagService inst;
 

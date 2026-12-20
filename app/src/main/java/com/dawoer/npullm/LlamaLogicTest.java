@@ -35,6 +35,10 @@ import com.dawoer.npullm.mcp.outbox.McpOutboxLogic;
 import com.dawoer.npullm.mcp.shell.McpShellLogic;
 import com.dawoer.npullm.mcp.diag.McpDiagLogic;
 import com.dawoer.npullm.mcp.diag.McpTraceFile;
+import com.dawoer.npullm.rag.RagServer;
+import com.dawoer.npullm.rag.RagApi;
+
+import fi.iki.elonen.NanoHTTPD;
 
 /** Logic tests (run on PC JVM, no device). Same package to reach package-private classes. */
 public final class LlamaLogicTest {
@@ -178,6 +182,7 @@ public final class LlamaLogicTest {
         testVc250McpOutbox();
         testVc251McpShell();
         testVc252McpDiag();
+        testVc253RagServer();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -2058,9 +2063,227 @@ public final class LlamaLogicTest {
         eq(McpShellLogic.readDenyReason("system", "bad key!") != null, true, "vc251-L5: 非法 key 读拒");
     }
 
-    /** vc252 (C6): the environment self-diagnosis layer + JSONL trace file
-     *  (McpDiagLogic + McpTraceFile) driven through the logic gate. McpDiagLogic
-     *  is the "no guessing, no logcat archaeology" verdict layer (ready /
+    /** vc253 (C5): the RAG HTTP dispatch (RagServer.serve) driven through the
+     *  logic gate. RagServer extends vendored NanoHTTPD (already on the gate
+     *  classpath); serve(IHTTPSession) is driven by a stub session + a stub
+     *  RagApi that records the arguments, so the full routing / key-gate /
+     *  param-precedence matrix (incl. the vc159 GET min_score contract) is
+     *  locked without network or a device. RagService itself is final and
+     *  Android-bound (private ctor), hence the narrow RagApi interface. */
+    static void testVc253RagServer() throws Exception {
+        System.out.println("== vc253: RAG HTTP dispatch (RagServer.serve) ==");
+
+        RagApiStub stub = new RagApiStub();
+        RagServer srv = new RagServer(stub, 8082);
+
+        // ---- A. /health (gate open) ----
+        srv.setApiKey("");
+        RagSess hs = new RagSess("/health", GET, null);
+        NanoHTTPD.Response hr = srv.serve(hs);
+        eq(respCode(hr), 200, "vc253-A1: /health 200");
+        String hb = respBody(hr);
+        eq(hb.contains("\"status\":\"ok\""), true, "vc253-A2: /health status ok");
+        eq(hb.contains("\"proto\":\"vc159-rag1\""), true, "vc253-A3: /health proto");
+        eq(hb.contains("\"port\":8082"), true, "vc253-A4: /health port 默认 8082");
+
+        // ---- B. key gate 三通道 + 空 key 恒放行 ----
+        srv.setApiKey("sekret");
+        NanoHTTPD.Response g1 = srv.serve(new RagSess("/v1/rag/status", GET, null));
+        eq(respCode(g1), 401, "vc253-B1: 无凭据 401");
+        eq(respBody(g1).contains("invalid key"), true, "vc253-B2: 401 错误体");
+        eq(g1.getHeader("WWW-Authenticate"), "Bearer realm=\"po-rag\"", "vc253-B3: WWW-Authenticate");
+        java.util.Map<String, String> bearer = new java.util.HashMap<String, String>();
+        bearer.put("authorization", "Bearer sekret");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, bearer))), 200, "vc253-B4: Bearer 通过");
+        java.util.Map<String, String> xk = new java.util.HashMap<String, String>();
+        xk.put("x-api-key", "sekret");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, xk))), 200, "vc253-B5: x-api-key 通过");
+        java.util.Map<String, String> qk = new java.util.HashMap<String, String>();
+        qk.put("key", "sekret");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, null, qk))), 200, "vc253-B6: ?key= 通过");
+        java.util.Map<String, String> wrong = new java.util.HashMap<String, String>();
+        wrong.put("authorization", "Bearer nope");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, wrong))), 401, "vc253-B7: 错 key 401");
+        java.util.Map<String, String> lower = new java.util.HashMap<String, String>();
+        lower.put("authorization", "bearer sekret");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, lower))), 401, "vc253-B8: 小写 bearer 拒");
+        srv.setApiKey("");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, null))), 200, "vc253-B9: 空 key 恒放行");
+
+        // ---- C. 路由 ----
+        srv.setApiKey("");
+        eq(respCode(srv.serve(new RagSess("/nope", GET, null))), 404, "vc253-C1: 未知 404");
+        eq(respBody(srv.serve(new RagSess("/nope", GET, null))).contains("not found"), true, "vc253-C2: 404 错误体");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/status", GET, null))), 200, "vc253-C3: status 200");
+        eq(respBody(srv.serve(new RagSess("/v1/rag/status", GET, null))).contains("stub"), true, "vc253-C4: status 走 stub");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/libs", GET, null))), 200, "vc253-C5: libs 走 status");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/index", POST, null, null, ""))), 400,
+                "vc253-C6: index 无 dir 400");
+        eq(respBody(srv.serve(new RagSess("/v1/rag/index", POST, null, null, ""))).contains("未指定目录"),
+                true, "vc253-C7: index 无 dir 错误体");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/index", GET, null))), 404,
+                "vc253-C8: index GET 非 POST 404");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/index", POST, null, null,
+                "{\"dir\":\"content://x\",\"rebuild\":true}"))), 200, "vc253-C9: index 200");
+        eq(stub.lastIndexDir, "content://x", "vc253-C10: index dir 透传");
+        eq(stub.lastRebuild, true, "vc253-C11: index rebuild 透传");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/drop", POST, null, null, "{}"))), 400,
+                "vc253-C12: drop 无 id 400");
+        eq(respCode(srv.serve(new RagSess("/v1/rag/drop", POST, null, null, "{\"library_id\":5}"))), 200,
+                "vc253-C13: drop 200");
+        eq(stub.lastLib, 5L, "vc253-C14: drop id 透传");
+        eq(respCode(srv.serve(new RagSess("/v1/embeddings", POST, null, null, ""))), 400,
+                "vc253-C15: embeddings 空体 400");
+        eq(respCode(srv.serve(new RagSess("/v1/embeddings", POST, null, null, "{\"input\":\"x\"}"))), 503,
+                "vc253-C16: embeddings stub svc -> 503");
+        eq(respBody(srv.serve(new RagSess("/v1/embeddings", POST, null, null, "{\"input\":\"x\"}")))
+                .contains("embedding backend unavailable"), true, "vc253-C17: 503 错误体");
+
+        // ---- D. POST search 参数解析与透传 ----
+        eq(respCode(srv.serve(new RagSess("/v1/rag/search", POST, null, null,
+                "{\"query\":\"q1\",\"top_k\":3,\"min_score\":0.4}"))), 200, "vc253-D1: search POST 200");
+        eq(stub.lastQ, "q1", "vc253-D2: query 透传");
+        eq(stub.lastK, 3, "vc253-D3: top_k 透传");
+        eq(Math.abs(stub.lastMin - 0.4f) < 0.0001f, true, "vc253-D4: min_score 透传");
+        srv.serve(new RagSess("/v1/rag/search", POST, null, null, "{\"query\":\"q2\",\"k\":7}"));
+        eq(stub.lastK, 7, "vc253-D5: POST k 兜底");
+        eq(stub.lastQ, "q2", "vc253-D6: POST query 只给 q2");
+        srv.serve(new RagSess("/v1/rag/search", POST, null, null, "{\"q\":\"q3\"}"));
+        eq(stub.lastQ, "q3", "vc253-D7: POST q 别名");
+        srv.serve(new RagSess("/v1/rag/search", POST, null, null, "{\"query\":\"q4\"}"));
+        eq(stub.lastK, 5, "vc253-D8: POST 默认 top_k 5");
+        eq(stub.lastMin, -1f, "vc253-D9: POST 默认 min_score -1");
+        eq(stub.lastLib, -1L, "vc253-D10: POST 默认 lib -1");
+        eq(stub.lastInc, false, "vc253-D11: POST 默认 include_chat false");
+        eq(stub.lastCap, -1, "vc253-D12: POST 默认 file_cap -1");
+
+        // ---- E. GET search 参数契约（vc159：min_score 曾静默忽略）----
+        srv.serve(new RagSess("/v1/rag/search?q=hello&k=5&min_score=0.6&include_chat=1&library_id=2&file_cap=3",
+                GET, null));
+        eq(stub.lastQ, "hello", "vc253-E1: GET q");
+        eq(stub.lastK, 5, "vc253-E2: GET k");
+        eq(Math.abs(stub.lastMin - 0.6f) < 0.0001f, true, "vc253-E3: GET min_score 生效（vc159）");
+        eq(stub.lastLib, 2L, "vc253-E4: GET library_id");
+        eq(stub.lastInc, true, "vc253-E5: GET include_chat=1");
+        eq(stub.lastCap, 3, "vc253-E6: GET file_cap");
+        srv.serve(new RagSess("/v1/rag/search?query=hi&k=9&top_k=4", GET, null));
+        eq(stub.lastQ, "hi", "vc253-E7: GET query 别名");
+        eq(stub.lastK, 4, "vc253-E8: GET top_k 优先于 k");
+        srv.serve(new RagSess("/v1/rag/search?q=only&k=abc", GET, null));
+        eq(stub.lastK, 5, "vc253-E9: GET 非法 k 回落默认");
+        srv.serve(new RagSess("/v1/rag/search?q=only&min_score=abc", GET, null));
+        eq(stub.lastMin, -1f, "vc253-E10: GET 非法 min_score 回落 -1");
+        srv.serve(new RagSess("/v1/rag/search?q=only", GET, null));
+        eq(stub.lastQ, "only", "vc253-E11: GET 单 q");
+        eq(stub.lastK, 5, "vc253-E12: GET 默认 k");
+        eq(stub.lastMin, -1f, "vc253-E13: GET 默认 min_score -1");
+        eq(stub.lastInc, false, "vc253-E14: GET 默认 include_chat false");
+        eq(stub.lastCap, -1, "vc253-E15: GET 默认 file_cap -1");
+
+        // ---- F. null svc -> catch 500（兜底）----
+        RagServer nul = new RagServer(null, 8082);
+        srv.setApiKey("");
+        eq(respCode(nul.serve(new RagSess("/v1/rag/search", POST, null, null,
+                "{\"query\":\"x\"}"))), 500, "vc253-F1: null svc 路由 500");
+        eq(respBody(nul.serve(new RagSess("/v1/rag/search", POST, null, null,
+                "{\"query\":\"x\"}"))).contains("\"ok\":false"), true, "vc253-F2: 500 带 ok:false");
+    }
+
+    /** vc253: 记录实参的 RagApi stub（生产里是 RagService，Android 绑构造不出来）。 */
+    static final class RagApiStub implements RagApi {
+        String lastIndexDir; boolean lastRebuild;
+        String lastQ; int lastK; float lastMin; long lastLib; boolean lastInc; int lastCap;
+        public String status() { return "{\"ok\":true,\"stub\":\"status\"}"; }
+        public String index(String dirUri, boolean rebuild) {
+            lastIndexDir = dirUri; lastRebuild = rebuild;
+            return "{\"ok\":true,\"stub\":\"index\"}";
+        }
+        public String search(String query, int topK, float minScore, long libId,
+                             boolean includeChat, int fileCap) {
+            lastQ = query; lastK = topK; lastMin = minScore; lastLib = libId;
+            lastInc = includeChat; lastCap = fileCap;
+            return "{\"ok\":true,\"stub\":\"search\"}";
+        }
+        public String drop(long libId) { lastLib = libId; return "{\"ok\":true,\"stub\":\"drop\"}"; }
+    }
+
+    /** vc253: 最小 NanoHTTPD 会话 stub（只喂 RagServer.serve 用到的几样东西）。
+     *  真实 NanoHTTPD 会从请求行切 path/query 并解析 parms；这里在构造时同样
+     *  做：uri 带 "?..." 时按 "?" 切分，path 进 getUri()，query 解析进 parms
+     *  （调用方显式给了 parms 则不覆盖）。 */
+    static final class RagSess implements fi.iki.elonen.NanoHTTPD.IHTTPSession {
+        final String uri;
+        final fi.iki.elonen.NanoHTTPD.Method method;
+        final java.util.Map<String, String> headers;
+        final java.util.Map<String, String> parms;
+        final String postData;
+
+        RagSess(String uri, fi.iki.elonen.NanoHTTPD.Method m, java.util.Map<String, String> headers) {
+            this(uri, m, headers, null, null);
+        }
+
+        RagSess(String uri, fi.iki.elonen.NanoHTTPD.Method m, java.util.Map<String, String> headers,
+                java.util.Map<String, String> parms) {
+            this(uri, m, headers, parms, null);
+        }
+
+        RagSess(String uri, fi.iki.elonen.NanoHTTPD.Method m, java.util.Map<String, String> headers,
+                java.util.Map<String, String> parms, String postData) {
+            int q = uri.indexOf('?');
+            this.uri = q < 0 ? uri : uri.substring(0, q);
+            String query = q < 0 ? null : uri.substring(q + 1);
+            this.method = m;
+            this.headers = headers == null ? new java.util.HashMap<String, String>() : headers;
+            this.parms = (parms != null) ? parms
+                    : (query == null ? new java.util.HashMap<String, String>() : queryParms(query));
+            this.postData = postData;
+        }
+
+        static java.util.Map<String, String> queryParms(String query) {
+            java.util.Map<String, String> out = new java.util.HashMap<String, String>();
+            if (query == null || query.length() == 0) return out;
+            String[] parts = query.split("&");
+            for (String part : parts) {
+                int eq = part.indexOf('=');
+                if (eq < 0) out.put(part, "");
+                else out.put(part.substring(0, eq), part.substring(eq + 1));
+            }
+            return out;
+        }
+
+        public void execute() { }
+        public fi.iki.elonen.NanoHTTPD.CookieHandler getCookies() { return null; }
+        public java.util.Map<String, String> getHeaders() { return headers; }
+        public java.io.InputStream getInputStream() { return null; }
+        public fi.iki.elonen.NanoHTTPD.Method getMethod() { return method; }
+        public java.util.Map<String, String> getParms() { return parms; }
+        public java.util.Map<String, java.util.List<String>> getParameters() { return null; }
+        public String getQueryParameterString() { return null; }
+        public String getUri() { return uri; }
+        public void parseBody(java.util.Map<String, String> files)
+                throws java.io.IOException, fi.iki.elonen.NanoHTTPD.ResponseException {
+            if (postData != null) files.put("postData", postData);
+        }
+        public String getRemoteIpAddress() { return "127.0.0.1"; }
+        public String getRemoteHostName() { return "localhost"; }
+    }
+
+    static int respCode(NanoHTTPD.Response r) { return r.getStatus().getRequestStatus(); }
+
+    static final NanoHTTPD.Method GET = NanoHTTPD.Method.GET;
+    static final NanoHTTPD.Method POST = NanoHTTPD.Method.POST;
+
+    static String respBody(NanoHTTPD.Response r) throws Exception {
+        java.io.InputStream in = r.getData();
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        return new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** vc252: 环境自诊与 JSONL trace（McpDiagLogic / McpTraceFile）驱动。
+     *  McpDiagLogic is the "no guessing, no logcat archaeology" verdict layer (ready /
      *  degraded / blocked, ordered repair steps, per-check iron rules);
      *  McpTraceFile is the bounded JSONL trace (512B line cap, >=7-digit
      *  redaction, silent write-failure swallow, single-file rotate). Pure JVM
