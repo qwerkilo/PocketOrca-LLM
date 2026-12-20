@@ -95,13 +95,10 @@ Scored (WHITELIST, 9 units):
                              (extractVqti is Android-dependent), so a method
                              carve is the only honest unit.
 
-Not scored (EXCLUDED, 5 units):
+Not scored (EXCLUDED, 4 units):
   MainActivity                Activity/WebView/Context; not instantiable on the
                              PC JVM (711 decision points, measured, not scored)
   LlamaServerManager (whole)  Service/binder glue; only buildCommand carved out
-  search/SearchService        measured as pure-JVM (0 android. refs) but kept out
-                             by the ticket 06 design decision; per-method carving
-                             would be possible and is noted in the report
   search/SearchConfig         SharedPreferences/Context getters
   search/SearchForegroundService  Service lifecycle
 
@@ -138,6 +135,7 @@ WHITELIST = [
     ("SearchServer",       "class",  "app/src/main/java/com/dawoer/npullm/search/SearchServer.java",       None, "extends NanoHTTPD (JVM), no android. ref"),
     ("SpeedTester",        "class",  "app/src/main/java/com/dawoer/npullm/search/SpeedTester.java",         None, "no android. ref; HttpURLConnection only"),
     ("BmoeSession",        "class",  "app/src/main/java/com/dawoer/npullm/BmoeSession.java",                None, "ticket 06 named; 2 android. touches (uid stamp + PackageInfo) out of 396 effective lines"),
+    ("SearchService",      "class",  "app/src/main/java/com/dawoer/npullm/search/SearchService.java",       None, "no android. ref; HTTP seam injectable (vc247) — dispatch/breaker/merge now gate-testable"),
     ("LlamaServerManager.buildCommand", "method", "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java", "buildCommand", "the argv builder is pure logic; the rest of the class drives services/binder and is excluded"),
 ]
 
@@ -145,7 +143,6 @@ EXCLUDED = [
     # (label, kind, path, method-or-None, why it is NOT scored)
     ("MainActivity",              "class",  "app/src/main/java/com/dawoer/npullm/MainActivity.java",            None, "Android: Activity/WebView/Context; not instantiable on the PC JVM"),
     ("LlamaServerManager",       "class",  "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java",       None, "Android: Service/binder glue; only buildCommand is carved out above"),
-    ("SearchService",             "class",  "app/src/main/java/com/dawoer/npullm/search/SearchService.java",    None, "ticket 06 design decision: not scored (SERP fetcher); note it has 0 android. refs, so per-method carving would be possible"),
     ("SearchConfig",              "class",  "app/src/main/java/com/dawoer/npullm/search/SearchConfig.java",     None, "Android: SharedPreferences/Context getters"),
     ("SearchForegroundService",   "class",  "app/src/main/java/com/dawoer/npullm/search/SearchForegroundService.java", None, "Android: Service lifecycle"),
 ]

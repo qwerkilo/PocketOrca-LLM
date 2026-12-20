@@ -158,6 +158,7 @@ public final class LlamaLogicTest {
         testVc245UrlScheme();
         testVc246SecurityContracts();
         testVc246StartSpec();
+        testVc247SearchFetcher();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1395,6 +1396,227 @@ public final class LlamaLogicTest {
                 .compile("AndroidBridge\\.([A-Za-z0-9_]+)\\s*\\(").matcher(src);
         while (m.find()) out.add(m.group(1));
         return out;
+    }
+
+    /** vc247 (codebase-health D4): SearchService Fetcher seam — dispatch /
+     *  retry / circuit-breaker / merge driven by a stub Fetcher (no network,
+     *  no sleeps). Locks the HTTP abstraction that makes the 265-decision
+     *  SearchService body reachable from the PC-JVM gate. */
+    static void testVc247SearchFetcher() throws Exception {
+        System.out.println("== vc247: SearchService Fetcher seam (dispatch/breaker/merge) ==");
+
+        // A. JSON engine dispatch: searxng stub returns canned JSON.
+        StubFetcher fx = new StubFetcher();
+        fx.offer("http://sx.example",
+                "{\"results\":[{\"title\":\"SearX One\",\"url\":\"https://sx.example/1\","
+                + "\"content\":\"first hit\"},"
+                + "{\"title\":\"SearX Two\",\"url\":\"https://sx.example/2\","
+                + "\"content\":\"second hit\"},"
+                + "{\"title\":\"SearX Three\",\"url\":\"https://sx.example/3\","
+                + "\"content\":\"third hit\"}]}", "UTF-8");
+        SearchService svcA = new SearchService(fx);
+        java.util.List<SearchService.ChannelSpec> chA =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chA.add(new SearchService.ChannelSpec("sx", "searxng", "http://sx.example/sx"));
+        SearchService.SearchResponse rA = svcA.search(
+                new SearchService.SearchRequest("java stream", 5, chA));
+        eq(rA.results.size(), 3, "vc247A: searxng JSON dispatched + parsed (3 items)");
+        eq(rA.results.get(0).title, "SearX One", "vc247A: first title from canned JSON");
+        eq(rA.results.get(0).url, "https://sx.example/1", "vc247A: url preserved");
+        eq(rA.sources.contains("sx"), true, "vc247A: engine id recorded in sources");
+        eq(fx.gets, 1, "vc247A: exactly one GET round-trip");
+
+        // B. HTML engine dispatch: bing stub returns canned SERP HTML (GET).
+        StubFetcher fb = new StubFetcher();
+        fb.offer("https://cn.bing.com",
+                "<html><body><ol id=\"b_results\"><li class=\"b_algo\">"
+                + "<h2><a href=\"https://bing.example/java1\">Java Stream API</a></h2>"
+                + "<div class=\"b_caption\">stream pipeline intro</div></li></ol></body></html>",
+                "UTF-8");
+        SearchService svcB = new SearchService(fb);
+        java.util.List<SearchService.ChannelSpec> chB =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chB.add(new SearchService.ChannelSpec("bing", "bing", "https://cn.bing.com"));
+        SearchService.SearchResponse rB = svcB.search(
+                new SearchService.SearchRequest("java stream", 5, chB));
+        eq(rB.results.size(), 1, "vc247B: bing HTML parsed through the Fetcher bytes");
+        eq(rB.results.get(0).title, "Java Stream API", "vc247B: title from li.b_algo h2");
+        eq(rB.results.get(0).url, "https://bing.example/java1", "vc247B: first http anchor");
+        eq(rB.results.get(0).content, "stream pipeline intro", "vc247B: snippet from .b_caption");
+
+        // C. POST engine dispatch: ddg stub returns canned lite HTML via post().
+        StubFetcher fc = new StubFetcher();
+        fc.offer("https://lite.duckduckgo.com",
+                "<html><body><table><tr><td class=\"result-link\">"
+                + "<a class=\"result-link\" href=\"https://ddg.example/p1\">DDG Result</a>"
+                + "</td></tr><tr><td class=\"result-snippet\">ddg snippet</td></tr>"
+                + "</table></body></html>", "UTF-8");
+        SearchService svcC = new SearchService(fc);
+        java.util.List<SearchService.ChannelSpec> chC =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chC.add(new SearchService.ChannelSpec("ddg", "ddg", "https://lite.duckduckgo.com"));
+        SearchService.SearchResponse rC = svcC.search(
+                new SearchService.SearchRequest("java stream", 5, chC));
+        eq(rC.results.size(), 1, "vc247C: ddg lite POST parsed");
+        eq(rC.results.get(0).title, "DDG Result", "vc247C: title from a.result-link");
+        eq(fc.posts, 1, "vc247C: exactly one POST round-trip (not GET)");
+
+        // D. Wikipedia API dispatch (JSON through the same seam).
+        StubFetcher fd = new StubFetcher();
+        fd.offer("https://zh.wikipedia.org",
+                "{\"query\":{\"search\":[{\"title\":\"Java (programming language)\","
+                + "\"snippet\":\"<span class=\\\"searchmatch\\\">Java</span> is a language\"}]}}",
+                "UTF-8");
+        SearchService svcD = new SearchService(fd);
+        java.util.List<SearchService.ChannelSpec> chD =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chD.add(new SearchService.ChannelSpec("wiki", "wikipedia", "https://zh.wikipedia.org"));
+        SearchService.SearchResponse rD = svcD.search(
+                new SearchService.SearchRequest("java", 5, chD));
+        eq(rD.results.size(), 1, "vc247D: wikipedia JSON dispatched + parsed");
+        eq(rD.results.get(0).title, "Java (programming language)", "vc247D: wiki title");
+
+        // E. GBK charset preservation: baidu SERP body is GBK-encoded; the
+        //    Fetcher's charset must survive into jsoup so the title is not
+        //    mojibake. This locks the byte+charset seam design (Q1).
+        StubFetcher fe = new StubFetcher();
+        String baiduHtml = "<html><head><meta charset=\"gbk\"></head><body>"
+                + "<div class=\"c-result\" data-log=\"\"><h3>"
+                + "<a href=\"https://baike.example/x\">\u767e\u5ea6\u767e\u79d1</a></h3>"
+                + "<p class=\"summary-text\">\u767e\u5ea6\u6458\u8981</p></div></body></html>";
+        fe.offerBytes("https://www.baidu.com", baiduHtml.getBytes("GBK"), "GBK");
+        SearchService svcE = new SearchService(fe);
+        java.util.List<SearchService.ChannelSpec> chE =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chE.add(new SearchService.ChannelSpec("baidu", "baidu", "https://www.baidu.com"));
+        SearchService.SearchResponse rE = svcE.search(
+                new SearchService.SearchRequest("\u767e\u5ea6\u767e\u79d1", 5, chE));
+        eq(rE.results.size(), 1, "vc247E: baidu GBK body parsed");
+        eq(rE.results.get(0).title, "\u767e\u5ea6\u767e\u79d1", "vc247E: GBK title not mojibake");
+        eq(rE.results.get(0).url, "https://baike.example/x", "vc247E: baiduFallbackLink target");
+
+        // F. Merge cap: 3 items requested, count clamps to 2.
+        SearchService svcF = new SearchService(fx); // reuse searxng stub (3 items)
+        java.util.List<SearchService.ChannelSpec> chF =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chF.add(new SearchService.ChannelSpec("sx", "searxng", "http://sx.example/sx"));
+        SearchService.SearchResponse rF = svcF.search(
+                new SearchService.SearchRequest("java stream", 2, chF));
+        eq(rF.results.size(), 2, "vc247F: merged result capped at requested count");
+
+        // G. Dedupe across engines: same normalized URL, richer content wins.
+        StubFetcher fg = new StubFetcher();
+        fg.offer("http://dup1.example",
+                "{\"results\":[{\"title\":\"Same\",\"url\":\"https://dup.example/x\","
+                + "\"content\":\"short\"}]}", "UTF-8");
+        fg.offer("http://dup2.example",
+                "{\"results\":[{\"title\":\"Same\",\"url\":\"https://dup.example/x\","
+                + "\"content\":\"much richer content\"}]}", "UTF-8");
+        SearchService svcG = new SearchService(fg);
+        java.util.List<SearchService.ChannelSpec> chG =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chG.add(new SearchService.ChannelSpec("dup1", "searxng", "http://dup1.example/a"));
+        chG.add(new SearchService.ChannelSpec("dup2", "searxng", "http://dup2.example/b"));
+        SearchService.SearchResponse rG = svcG.search(
+                new SearchService.SearchRequest("java", 5, chG));
+        eq(rG.results.size(), 1, "vc247G: duplicate URL deduped to one result");
+        eq(rG.results.get(0).content, "much richer content", "vc247G: richer copy wins");
+
+        // H. Circuit breaker: 3 consecutive empty SERPs -> 4th is suspended.
+        StubFetcher fh = new StubFetcher();
+        fh.offer("http://empty.example", "{\"results\":[]}", "UTF-8");
+        SearchService svcH = new SearchService(fh);
+        java.util.List<SearchService.ChannelSpec> chH =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chH.add(new SearchService.ChannelSpec("empty", "searxng", "http://empty.example"));
+        SearchService.SearchResponse h1 = svcH.search(
+                new SearchService.SearchRequest("q", 5, chH));
+        SearchService.SearchResponse h2 = svcH.search(
+                new SearchService.SearchRequest("q", 5, chH));
+        SearchService.SearchResponse h3 = svcH.search(
+                new SearchService.SearchRequest("q", 5, chH));
+        eq(h1.results.size() + h2.results.size() + h3.results.size(), 0,
+                "vc247H: three consecutive empty SERPs (breaker trips on 3rd)");
+        SearchService.SearchResponse h4 = svcH.search(
+                new SearchService.SearchRequest("q", 5, chH));
+        eq("suspended: circuit breaker".equals(h4.outcomes.get("empty")), true,
+                "vc247H: 4th call suspended by circuit breaker (no fetch)");
+        eq(fh.gets, 3, "vc247H: only 3 fetches happened (4th skipped)");
+
+        // I. Per-channel isolation: one engine throws, the other still merges.
+        StubFetcher fi = new StubFetcher();
+        fi.offer("http://good.example",
+                "{\"results\":[{\"title\":\"Good\",\"url\":\"https://good.example/1\","
+                + "\"content\":\"ok\"}]}", "UTF-8");
+        fi.throwPrefix.put("http://throw.example", "boom");
+        SearchService svcI = new SearchService(fi);
+        java.util.List<SearchService.ChannelSpec> chI =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chI.add(new SearchService.ChannelSpec("thrower", "searxng", "http://throw.example/t"));
+        chI.add(new SearchService.ChannelSpec("good", "searxng", "http://good.example/g"));
+        SearchService.SearchResponse rI = svcI.search(
+                new SearchService.SearchRequest("q", 5, chI));
+        eq(rI.results.size(), 1, "vc247I: throwing channel never takes search() down");
+        eq(rI.results.get(0).title, "Good", "vc247I: good engine's result survived");
+        eq("error: RuntimeException".equals(rI.outcomes.get("thrower")), true,
+                "vc247I: thrower's reason recorded via errOf");
+
+        // J. HTTP status: 500 -> "http 500" reason, soft-empty, no throw.
+        StubFetcher fj = new StubFetcher();
+        fj.offerCode("http://err.example", 500, "oops");
+        SearchService svcJ = new SearchService(fj);
+        java.util.List<SearchService.ChannelSpec> chJ =
+                new java.util.ArrayList<SearchService.ChannelSpec>();
+        chJ.add(new SearchService.ChannelSpec("err", "searxng", "http://err.example/e"));
+        SearchService.SearchResponse rJ = svcJ.search(
+                new SearchService.SearchRequest("q", 5, chJ));
+        eq(rJ.results.size(), 0, "vc247J: 500 -> zero results (soft)");
+        eq("http 500".equals(rJ.outcomes.get("err")), true,
+                "vc247J: 500 reason recorded");
+
+        // K. The injectable seam is reachable and the real fetcher is default.
+        SearchService svcK = new SearchService();
+        eq(svcK != null, true, "vc247K: default constructor still works (real HttpFetcher)");
+    }
+
+    /** vc247: stub Fetcher — canned responses by URL prefix, no network.
+     *  offerBytes() lets the GBK test control the raw encoding. */
+    static final class StubFetcher implements SearchService.Fetcher {
+        final java.util.Map<String, SearchService.FetchResult> hits =
+                new java.util.LinkedHashMap<String, SearchService.FetchResult>();
+        final java.util.Map<String, String> throwPrefix =
+                new java.util.LinkedHashMap<String, String>();
+        int gets = 0;
+        int posts = 0;
+        void offer(String prefix, String body, String charset) {
+            offerBytes(prefix, body.getBytes(
+                    java.nio.charset.Charset.forName(charset)), charset);
+        }
+        void offerBytes(String prefix, byte[] body, String charset) {
+            hits.put(prefix, new SearchService.FetchResult(200, body, charset));
+        }
+        void offerCode(String prefix, int code, String body) {
+            hits.put(prefix, new SearchService.FetchResult(code,
+                    body.getBytes(java.nio.charset.StandardCharsets.UTF_8), "UTF-8"));
+        }
+        public SearchService.FetchResult get(String url, String accept) throws Exception {
+            gets++;
+            for (String p : throwPrefix.keySet()) {
+                if (url.startsWith(p)) throw new RuntimeException(throwPrefix.get(p));
+            }
+            for (String p : hits.keySet()) {
+                if (url.startsWith(p)) return hits.get(p);
+            }
+            return new SearchService.FetchResult(404, new byte[0], null);
+        }
+        public SearchService.FetchResult post(String url,
+                java.util.Map<String, String> form) throws Exception {
+            posts++;
+            for (String p : hits.keySet()) {
+                if (url.startsWith(p)) return hits.get(p);
+            }
+            return new SearchService.FetchResult(404, new byte[0], null);
+        }
     }
 
     /** ticket 03: @JavascriptInterface annotated public method names (the native bridge surface). */
@@ -3771,7 +3993,9 @@ public final class LlamaLogicTest {
                 "vc129A: registry points at lite endpoint");
         eq(ma.contains("parseDdgLite"), true, "vc129A: lite parser present");
         eq(ma.contains("fetchHtmlDocPost"), true, "vc129A: POST fetch helper present");
-        eq(ma.contains(".post();"), true, "vc129A: jsoup POST used");
+        eq(ma.contains("fetcher.post("), true, "vc129A: POST routed through the Fetcher seam (vc247)");
+        eq(ma.contains("Jsoup.parse(new java.io.ByteArrayInputStream(fr.body)"), true,
+                "vc129A: HTML parsed from Fetcher bytes (vc247)");
         eq(ma.contains("serpMatchesQuery"), true, "vc129A: bing quality gate present");
         eq(ma.contains("bingFallbackHost(url)"), true,
                 "vc129A: cn/www host fallback wired");

@@ -8,9 +8,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
-import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -116,6 +114,93 @@ public class SearchService {
     public static final int BAIDU_MAX_ATTEMPTS = 3;
     public static final long BAIDU_RETRY_DELAY_MS = 250;
 
+    // ===== vc247: HTTP seam (codebase-health D4) =====
+    // The 7 engine fetchers all round-trip through ONE injectable Fetcher so
+    // the PC-JVM logic gate can drive search()'s dispatch / retry /
+    // circuit-breaker / merge with canned responses (no network, no sleeps).
+    // The default HttpFetcher is the production path (HttpURLConnection); the
+    // gate substitutes a stub. Raw bytes + charset are returned so HTML engines
+    // preserve GBK/GB2312 SERP decoding (baidu/sogou) via jsoup's meta sniff.
+
+    /** One HTTP round-trip result: status code + raw body bytes + charset. */
+    public static class FetchResult {
+        public final int code;
+        public final byte[] body;      // raw bytes; empty on no body
+        public final String charset;   // from Content-Type; null = unknown
+        public FetchResult(int code, byte[] body, String charset) {
+            this.code = code;
+            this.body = body == null ? new byte[0] : body;
+            this.charset = charset;
+        }
+    }
+
+    /** Injectable HTTP seam. get()/post() return the raw round-trip; throw on
+     *  transport error (the caller's per-channel catch translates to errOf). */
+    public interface Fetcher {
+        FetchResult get(String url, String accept) throws Exception;
+        FetchResult post(String url, java.util.Map<String, String> form) throws Exception;
+    }
+
+    /** Production Fetcher: HttpURLConnection, mobile UA, bounded timeouts,
+     *  follow redirects, form-encoded POST. Behavior mirrors the pre-vc247
+     *  fetch paths (jsoup.connect for HTML, raw HttpURLConnection for JSON). */
+    public static class HttpFetcher implements Fetcher {
+        public FetchResult get(String url, String accept) throws Exception {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", BROWSER_UA);
+            if (accept != null && accept.length() > 0) c.setRequestProperty("Accept", accept);
+            return read(c);
+        }
+        public FetchResult post(String url, java.util.Map<String, String> form) throws Exception {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setInstanceFollowRedirects(true);
+            c.setDoOutput(true);
+            c.setRequestProperty("User-Agent", BROWSER_UA);
+            c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+            c.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            StringBuilder sb = new StringBuilder();
+            if (form != null) {
+                for (java.util.Map.Entry<String, String> e : form.entrySet()) {
+                    if (sb.length() > 0) sb.append('&');
+                    sb.append(URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
+                      .append(URLEncoder.encode(e.getValue() == null ? "" : e.getValue(), "UTF-8"));
+                }
+            }
+            java.io.OutputStream os = c.getOutputStream();
+            os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            os.close();
+            return read(c);
+        }
+        private FetchResult read(HttpURLConnection c) throws Exception {
+            int code = c.getResponseCode();
+            String charset = charsetOf(c.getContentType());
+            java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                in.close();
+            }
+            return new FetchResult(code, bo.toByteArray(), charset);
+        }
+        private static String charsetOf(String ct) {
+            if (ct == null) return null;
+            int k = ct.toLowerCase().indexOf("charset=");
+            if (k < 0) return null;
+            String cs = ct.substring(k + 8).trim();
+            return cs.length() == 0 ? null : cs;
+        }
+    }
+
     /** vc240: 对话框架——把「你知道吗」这类问法剥成真正的主题词。
      * Bing 把开头的「你」当单字 term 分词，返回的是关于「你」的结果（真机实测），
      * 主题词被丢掉后 SERP 整页无关，vc129 质量门只能整批拒绝。
@@ -169,6 +254,17 @@ public class SearchService {
 
     /** vc124: per-instance circuit breaker state (BRIEF-vc124 §0.4). */
     private final CircuitBreakerTracker breaker = new CircuitBreakerTracker();
+
+    /** vc247: injected HTTP seam (defaults to the real HttpFetcher). */
+    private final Fetcher fetcher;
+
+    /** Default production wiring: real HttpURLConnection round-trips. */
+    public SearchService() { this(new HttpFetcher()); }
+
+    /** vc247: test seam — substitute a stub Fetcher for the PC-JVM gate. */
+    public SearchService(Fetcher f) {
+        this.fetcher = (f == null) ? new HttpFetcher() : f;
+    }
 
     public SearchResponse search(SearchRequest req) {
         long t0 = System.currentTimeMillis();
@@ -276,29 +372,32 @@ public class SearchService {
         List<SearchResult> out = new ArrayList<SearchResult>();
         String base = normalizeBaseUrl(ch.base);
         if (base.length() == 0 || query.trim().length() == 0) return out;
-        HttpURLConnection c = null;
         try {
             String url = base + "/search?q="
                     + URLEncoder.encode(query, "UTF-8")
                     + "&format=json";
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setRequestMethod("GET");
-            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            c.setReadTimeout(READ_TIMEOUT_MS);
-            c.setRequestProperty("User-Agent", BROWSER_UA);
-            c.setRequestProperty("Accept", "application/json");
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) { ch.lastError = "http " + code; return out; }
-            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            StringBuilder sb = new StringBuilder();
-            BufferedReader r = new BufferedReader(
-                    new InputStreamReader(in, StandardCharsets.UTF_8));
-            String ln;
-            while ((ln = r.readLine()) != null) sb.append(ln);
-            r.close();
-            JSONObject root = new JSONObject(sb.toString());
+            FetchResult fr = fetcher.get(url, "application/json");
+            if (fr == null) { ch.lastError = "parse"; return out; }
+            if (fr.code < 200 || fr.code >= 300) {
+                ch.lastError = "http " + fr.code; return out;
+            }
+            return parseSearxngJson(
+                    new String(fr.body, StandardCharsets.UTF_8), count, ch.id);
+        } catch (Throwable t) {
+            ch.lastError = errOf(t);
+            return new ArrayList<SearchResult>(); // soft-fail: upstream down/parse error
+        }
+    }
+
+    /** vc247 pure SearXNG parse core (JVM-testable): JSON text -> results.
+     *  Each item carries its own "engine"; channelId is the fallback. */
+    public static List<SearchResult> parseSearxngJson(String json, int count, String channelId) {
+        List<SearchResult> out = new ArrayList<SearchResult>();
+        if (json == null || json.trim().length() == 0) return out;
+        try {
+            JSONObject root = new JSONObject(json);
             JSONArray arr = root.optJSONArray("results");
-            if (arr == null) { ch.lastError = "parse"; return out; }
+            if (arr == null) return out;
             int want = clampCount(count);
             for (int i = 0; i < arr.length() && out.size() < want; i++) {
                 JSONObject o = arr.optJSONObject(i);
@@ -310,13 +409,10 @@ public class SearchService {
                 String content = str(o, "content");
                 if (u.length() == 0) continue;
                 out.add(new SearchResult(title, u, content,
-                        o.optString("engine", ch.id)));
+                        o.optString("engine", channelId == null ? "" : channelId)));
             }
         } catch (Throwable t) {
-            ch.lastError = errOf(t);
-            return new ArrayList<SearchResult>(); // soft-fail: upstream down/parse error
-        } finally {
-            if (c != null) try { c.disconnect(); } catch (Throwable ignore) {}
+            return new ArrayList<SearchResult>(); // soft-fail on malformed JSON
         }
         return out;
     }
@@ -326,12 +422,10 @@ public class SearchService {
     /** Fetch a SERP page as a jsoup Document; null on any failure (soft-fail). */
     private Document fetchHtmlDoc(String url) {
         try {
-            return Jsoup.connect(url).userAgent(BROWSER_UA)
-                    .timeout(CONNECT_TIMEOUT_MS)
-                    .followRedirects(true)
-                    .ignoreHttpErrors(true)
-                    .ignoreContentType(true)
-                    .get();
+            FetchResult fr = fetcher.get(url, null);
+            if (fr == null) return null;
+            return Jsoup.parse(new java.io.ByteArrayInputStream(fr.body),
+                    fr.charset, url);
         } catch (Throwable t) {
             return null;
         }
@@ -346,14 +440,13 @@ public class SearchService {
      */
     private Document fetchHtmlDocPost(String url, String q) {
         try {
-            return Jsoup.connect(url).data("q", q).data("b", "")
-                    .userAgent(BROWSER_UA)
-                    .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-                    .header("Accept-Language", "en-US,en;q=0.9")
-                    .timeout(CONNECT_TIMEOUT_MS)
-                    .ignoreHttpErrors(true)
-                    .ignoreContentType(true)
-                    .post();
+            java.util.Map<String, String> form = new java.util.LinkedHashMap<String, String>();
+            form.put("q", q == null ? "" : q);
+            form.put("b", "");
+            FetchResult fr = fetcher.post(url, form);
+            if (fr == null) return null;
+            return Jsoup.parse(new java.io.ByteArrayInputStream(fr.body),
+                    fr.charset, url);
         } catch (Throwable t) {
             return null;
         }
@@ -651,29 +744,17 @@ public class SearchService {
                 : "https://zh.wikipedia.org/w/api.php?action=query&list=search"
                     + "&srsearch={query}&format=json&srlimit={count}";
         String url = expandTemplate(tpl, query, count);
-        HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setRequestMethod("GET");
-            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            c.setReadTimeout(READ_TIMEOUT_MS);
-            c.setRequestProperty("User-Agent", BROWSER_UA);
-            c.setRequestProperty("Accept", "application/json");
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) { ch.lastError = "http " + code; return out; }
-            InputStream in = c.getInputStream();
-            StringBuilder sb = new StringBuilder();
-            BufferedReader r = new BufferedReader(
-                    new InputStreamReader(in, StandardCharsets.UTF_8));
-            String ln;
-            while ((ln = r.readLine()) != null) sb.append(ln);
-            r.close();
-            return parseWikipediaJson(sb.toString(), count);
+            FetchResult fr = fetcher.get(url, "application/json");
+            if (fr == null) { ch.lastError = "parse"; return out; }
+            if (fr.code < 200 || fr.code >= 300) {
+                ch.lastError = "http " + fr.code; return out;
+            }
+            return parseWikipediaJson(
+                    new String(fr.body, StandardCharsets.UTF_8), count);
         } catch (Throwable t) {
             ch.lastError = errOf(t);
             return new ArrayList<SearchResult>();
-        } finally {
-            if (c != null) try { c.disconnect(); } catch (Throwable ignore) {}
         }
     }
 
@@ -1041,29 +1122,17 @@ public class SearchService {
                 ? expandTemplate(tpl, query, count)
                 : "https://api.github.com/search/repositories?q=" + safeEnc(query)
                     + "&per_page=" + clampCount(count);
-        HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setRequestMethod("GET");
-            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            c.setReadTimeout(READ_TIMEOUT_MS);
-            c.setRequestProperty("User-Agent", BROWSER_UA);
-            c.setRequestProperty("Accept", "application/vnd.github+json");
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) { ch.lastError = "http " + code; return new ArrayList<SearchResult>(); }
-            InputStream in = c.getInputStream();
-            StringBuilder sb = new StringBuilder();
-            BufferedReader r = new BufferedReader(
-                    new InputStreamReader(in, StandardCharsets.UTF_8));
-            String ln;
-            while ((ln = r.readLine()) != null) sb.append(ln);
-            r.close();
-            return parseGithubJson(sb.toString(), count);
+            FetchResult fr = fetcher.get(url, "application/vnd.github+json");
+            if (fr == null) { ch.lastError = "parse"; return new ArrayList<SearchResult>(); }
+            if (fr.code < 200 || fr.code >= 300) {
+                ch.lastError = "http " + fr.code; return new ArrayList<SearchResult>();
+            }
+            return parseGithubJson(
+                    new String(fr.body, StandardCharsets.UTF_8), count);
         } catch (Throwable t) {
             ch.lastError = errOf(t);
             return new ArrayList<SearchResult>(); // soft-fail (rate limit / net)
-        } finally {
-            if (c != null) try { c.disconnect(); } catch (Throwable ignore) {}
         }
     }
 

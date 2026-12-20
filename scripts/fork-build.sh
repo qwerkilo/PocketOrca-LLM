@@ -30,7 +30,7 @@ BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 FORK_DIR=/root/.pocketorca-fork
 
 # ---- version single source of truth (ticket 04: vc226 search timeouts 3s) ----
-VC=246
+VC=247
 VN=1.5.5
 
 # ---- official upstream APK for native libs ----
