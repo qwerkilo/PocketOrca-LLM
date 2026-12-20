@@ -118,6 +118,12 @@ Scored (WHITELIST, 24 units):
                              charset（vc204 修复，vc254 锁）
   mcp/McpTrace               no android. refs; 调用轨迹（只存参数 hash 不存原
                              文，codeOf 固定词表码防泄漏，vc254）
+  mcp/tools/ToolUi           ui_dump/ui_tap/ui_swipe 工具族；执行器绑 Android
+                             （Context/ClipboardManager/Shizuku shell）不能上
+                             PC JVM，但 boundsFor/popupNote/parseWmSize 三件纯
+                             解析（坐标合法域/弹层窗口说明/`wm size` 解析，
+                             vc255）不碰 Context——它们是「按坐标点为什么没反
+                             应/被越界拒」整条故事的纯逻辑内核。
   LlamaServerManager.buildCommand   the 5-overload argv builder is pure logic;
                              the rest of the class drives services/binder and is
                              excluded.  Whole-class carve is impossible here
@@ -179,6 +185,7 @@ WHITELIST = [
     ("McpProtocol",        "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpProtocol.java",      None, "vc254: no android. ref; two-generation version predicates + constants"),
     ("McpReply",           "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpReply.java",         None, "vc254: no android. ref; response body always JSON + explicit charset"),
     ("McpTrace",           "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpTrace.java",         None, "vc254: no android. ref; call trace (args hash only, codeOf fixed vocabulary)"),
+    ("ToolUi",             "class",  "app/src/main/java/com/dawoer/npullm/mcp/tools/ToolUi.java",    None, "vc255: boundsFor/popupNote/parseWmSize are pure (coordinate domain + popup-window note + `wm size` parser); the executors bind Context/ClipboardManager/Shizuku shell and cannot run on the PC JVM"),
     ("LlamaServerManager.buildCommand", "method", "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java", "buildCommand", "the argv builder is pure logic; the rest of the class drives services/binder and is excluded"),
 ]
 

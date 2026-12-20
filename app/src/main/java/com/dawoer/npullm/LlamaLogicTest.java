@@ -37,6 +37,7 @@ import com.dawoer.npullm.mcp.outbox.McpOutboxLogic;
 import com.dawoer.npullm.mcp.shell.McpShellLogic;
 import com.dawoer.npullm.mcp.diag.McpDiagLogic;
 import com.dawoer.npullm.mcp.diag.McpTraceFile;
+import com.dawoer.npullm.mcp.tools.ToolUi;
 import com.dawoer.npullm.rag.RagServer;
 import com.dawoer.npullm.rag.RagApi;
 
@@ -186,6 +187,7 @@ public final class LlamaLogicTest {
         testVc252McpDiag();
         testVc253RagServer();
         testVc254McpDataLayer();
+        testVc255ToolUi();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -2467,6 +2469,106 @@ public final class LlamaLogicTest {
         int n;
         while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
         return new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** vc255: ToolUi 的三件纯解析 —— 坐标合法域（boundsFor）、弹层窗口说明
+     *  （popupNote）、`wm size` 解析（parseWmSize）。
+     *  ToolUi 是 ui_dump / ui_tap / ui_swipe 工具族：执行器绑 Android（Context +
+     *  Shizuku shell），但这三个静态方法不碰 Context——它们是「我按坐标点为什么
+     *  没反应 / 被越界拒」整条故事的纯逻辑内核，零断言。纯 JVM，无网络无 sleep。
+     *  断言全用直调 eq()（CRaP 的门内断言是 eq( 的静态计数，helper 内的不计）。 */
+    static void testVc255ToolUi() throws Exception {
+        System.out.println("== vc255: ToolUi pure parsers (boundsFor / popupNote / parseWmSize) ==");
+
+        // ---- A. boundsFor：坐标合法域 = 屏幕与 dump 窗口的逐轴较大者 ----
+        // vc195 弹层/对话框窗口：dump 尺寸小于物理屏（差状态栏高度），`input tap`
+        // 永远用屏幕坐标系，所以越界校验必须以屏幕为准；用窗口尺寸当上限会把
+        // y∈(2295,2340) 的合法坐标判成越界。窗口不会大于屏 → max 平时=屏幕。
+        int[] a1 = ToolUi.boundsFor(new int[]{1080, 2340}, new int[]{1080, 2295});
+        eq(a1 == null, false, "vc255-A1: 弹层窗口 → 有合法域");
+        eq(a1[0], 1080, "vc255-A2: 宽取较大（窗口宽=屏宽）");
+        eq(a1[1], 2340, "vc255-A3: 窗口矮于屏 → 以屏高为准（不判 y>2295 越界）");
+        int[] a2 = ToolUi.boundsFor(new int[]{1080, 2340}, new int[]{1200, 2000});
+        eq(a2 == null, false, "vc255-A4: 逐轴取较大");
+        eq(a2[0], 1200, "vc255-A5: 窗口更宽时取窗口宽");
+        eq(a2[1], 2340, "vc255-A6: 窗口更矮时仍取屏高");
+        eq(ToolUi.boundsFor(null, null) == null, true, "vc255-A7: 两者都拿不到 → null");
+        int[] a3 = ToolUi.boundsFor(null, new int[]{720, 1560});
+        eq(a3 == null, false, "vc255-A8: 屏幕拿不到 → 回落窗口");
+        eq(a3[0], 720, "vc255-A9: 回落窗口宽");
+        eq(a3[1], 1560, "vc255-A10: 回落窗口高");
+        int[] a4 = ToolUi.boundsFor(new int[]{1080, 2340}, null);
+        eq(a4 == null, false, "vc255-A11: 无快照 → 用屏幕");
+        eq(a4[0], 1080, "vc255-A12: 用屏宽");
+        eq(a4[1], 2340, "vc255-A13: 用屏高");
+        int[] a5 = ToolUi.boundsFor(new int[]{1080, 0}, new int[]{1080, 2295});
+        eq(a5 == null, false, "vc255-A14: 屏幕尺寸非法（0）→ 当没有屏幕");
+        eq(a5[0], 1080, "vc255-A15: 回落窗口宽");
+        eq(a5[1], 2295, "vc255-A16: 回落窗口高");
+        int[] a6 = ToolUi.boundsFor(new int[]{1080, 2340}, new int[]{1080, 0});
+        eq(a6 == null, false, "vc255-A17: 窗口非法 → 当没有窗口");
+        eq(a6[0], 1080, "vc255-A18: 用屏宽");
+        eq(a6[1], 2340, "vc255-A19: 用屏高");
+        int[] a7 = ToolUi.boundsFor(new int[]{1080, 2340}, new int[]{720});
+        eq(a7 == null, false, "vc255-A20: 窗口数组太短 → 当没有窗口");
+        eq(a7[0], 1080, "vc255-A21: 用屏宽");
+        eq(a7[1], 2340, "vc255-A22: 用屏高");
+        int[] a8 = ToolUi.boundsFor(new int[]{1080, 2340}, new int[]{1080, 2340});
+        eq(a8 == null, false, "vc255-A23: 全屏窗口");
+        eq(a8[0], 1080, "vc255-A24: 相等 → 取同一宽");
+        eq(a8[1], 2340, "vc255-A25: 相等 → 取同一高");
+
+        // ---- B. popupNote：弹层窗口只说事实，不猜偏移方向 ----
+        eq(ToolUi.popupNote(new int[]{1080, 2340}, new int[]{1080, 2340}) == null, true,
+                "vc255-B1: 全屏窗口 → 无说明");
+        String pn = ToolUi.popupNote(new int[]{1080, 2295}, new int[]{1080, 2340});
+        eq(pn == null, false, "vc255-B2: 弹层窗口 → 有说明");
+        eq(pn.contains("弹层/对话框"), true, "vc255-B3: 点明是弹层");
+        eq(pn.contains("1080x2295"), true, "vc255-B4: 给出窗口尺寸");
+        eq(pn.contains("1080x2340"), true, "vc255-B5: 给出屏幕尺寸");
+        eq(pn.contains("高度差 45px"), true, "vc255-B6: 给出高度差");
+        eq(pn.contains("截图是全屏坐标系"), true, "vc255-B7: 说清两套坐标系");
+        eq(pn.contains("ui_dump"), true, "vc255-B8: 指路回序号路线");
+        eq(ToolUi.popupNote(null, new int[]{1080, 2340}) == null, true, "vc255-B9: 无窗口 → null");
+        eq(ToolUi.popupNote(new int[]{1080, 2295}, null) == null, true, "vc255-B10: 无屏幕 → null");
+        eq(ToolUi.popupNote(new int[]{1080}, new int[]{1080, 2340}) == null, true,
+                "vc255-B11: 窗口数组太短 → null");
+        eq(ToolUi.popupNote(new int[]{1080, 2295}, new int[]{1080}) == null, true,
+                "vc255-B12: 屏幕数组太短 → null");
+        eq(ToolUi.popupNote(new int[]{0, 2295}, new int[]{1080, 2340}) == null, true,
+                "vc255-B13: 窗口宽 0 → null");
+        eq(ToolUi.popupNote(new int[]{1080, 0}, new int[]{1080, 2340}) == null, true,
+                "vc255-B14: 窗口高 0 → null");
+        String pn2 = ToolUi.popupNote(new int[]{1080, 2400}, new int[]{1080, 2340});
+        eq(pn2 == null, false, "vc255-B15: 窗口高于屏也报差异");
+        eq(pn2.contains("高度差"), false, "vc255-B16: 只报差异事实、不说高度差");
+
+        // ---- C. parseWmSize：Override 优先，非法行回落物理 ----
+        int[] w1 = ToolUi.parseWmSize("Physical size: 1080x2340");
+        eq(w1 == null, false, "vc255-C1: 物理尺寸 → 解析出");
+        eq(w1[0], 1080, "vc255-C2: 物理宽");
+        eq(w1[1], 2340, "vc255-C3: 物理高");
+        int[] w2 = ToolUi.parseWmSize("Physical size: 1080x2340\nOverride size: 720x1560");
+        eq(w2 == null, false, "vc255-C4: Override 优先");
+        eq(w2[0], 720, "vc255-C5: Override 宽（用户改过显示尺寸）");
+        eq(w2[1], 1560, "vc255-C6: Override 高");
+        int[] w3 = ToolUi.parseWmSize("Override size: 720x1560\nPhysical size: 1080x2340");
+        eq(w3 == null, false, "vc255-C7: Override 行在前");
+        eq(w3[0], 720, "vc255-C8: Override 在前也优先（宽）");
+        eq(w3[1], 1560, "vc255-C9: Override 在前也优先（高）");
+        int[] w4 = ToolUi.parseWmSize("Physical size:  1080 x 2340  ");
+        eq(w4 == null, false, "vc255-C10: 空格分隔也认");
+        eq(w4[0], 1080, "vc255-C11: 宽");
+        eq(w4[1], 2340, "vc255-C12: 高");
+        eq(ToolUi.parseWmSize(null) == null, true, "vc255-C13: null → null");
+        eq(ToolUi.parseWmSize("") == null, true, "vc255-C14: 空串 → null");
+        eq(ToolUi.parseWmSize("wm size: unsupported") == null, true, "vc255-C15: 无尺寸行 → null");
+        eq(ToolUi.parseWmSize("Physical size: abc") == null, true, "vc255-C16: 非数字 → null");
+        eq(ToolUi.parseWmSize("Physical size: 0x2340") == null, true, "vc255-C17: 宽 0 不合法 → null");
+        int[] w5 = ToolUi.parseWmSize("Override size: 0x0\nPhysical size: 1080x2340");
+        eq(w5 == null, false, "vc255-C18: Override 行非法 → 回落物理");
+        eq(w5[0], 1080, "vc255-C19: 回落物理宽");
+        eq(w5[1], 2340, "vc255-C20: 回落物理高");
     }
 
     /** vc252: 环境自诊与 JSONL trace（McpDiagLogic / McpTraceFile）驱动。
