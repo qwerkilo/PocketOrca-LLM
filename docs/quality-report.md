@@ -1,21 +1,21 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`5fda5cf`（分支 `master`），采集于 2026-12-20 00:48:41 UTC。
+> 本版本：`0884c25`（分支 `master`），采集于 2026-12-20 01:54:01 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 逻辑门断言 | 755/0 | LOGIC_GATE_RESULT: 755 passed, 0 failed |
+| 逻辑门断言 | 840/0 | LOGIC_GATE_RESULT: 840 passed, 0 failed |
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
 | site-audit HARD/SOFT | 0/8 | HARD=0 / SOFT=8（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
-| APK 确定性 sha | ae0ca0a8a6e25b44b910d3c375ade70e9b97a569baad172746bc79f5f59a2ba3 | PocketOrca-LLM-v1.5.5-fork-vc246.apk |
+| APK 确定性 sha | 6e42f0fda10b9a77d2c45f1ba014cb49ad156ca8607a2fd6874445e69038f148 | PocketOrca-LLM-v1.5.5-fork-vc247.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
-| 漏接线数 | 0 | MUST-WIRE 集大小（132/57 main/gate，exit 0） |
-| CRaP 代理报警 | 1/报警 10 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
+| 漏接线数 | 0 | MUST-WIRE 集大小（133/58 main/gate，exit 0） |
+| CRaP 代理报警 | 1/报警 13 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
 
@@ -44,6 +44,9 @@
 | `SpeedTester` | 22 | 4 | 5.50 | 无断言 | 24 | 0 | **5.50** | — |
 | `BmoeSession` | 110 | 23 | 4.78 | 103 | 0 | 0 | **4.78** | — |
 | `SearchService` | 279 | 58 | 4.81 | 125 | 323 | 0 | **4.81** | — |
+| `McpServer` | 119 | 19 | 6.26 | 85 | 253 | 0 | **6.26** | — |
+| `McpAuth` | 20 | 7 | 2.86 | 85 | 0 | 0 | **2.86** | — |
+| `McpParamCheck` | 59 | 9 | 6.56 | 85 | 0 | 0 | **6.56** | — |
 | `LlamaServerManager.buildCommand` | 68 | 1 | 68.00 | 64 | 30 | 0 | **68.00** | ⚠ 报警 |
 
 ### 归属依据（关联断言的来源测试）
@@ -64,6 +67,9 @@
 | `SpeedTester` | 无 | 无断言 | testVc130（24 断言） |
 | `BmoeSession` | testVc242ReasoningEffort, testBmoeProtocol, testBmoeBuildCommand, testBmoeLibClosure, testVc113MoeCompat, testVc118Batch1 | 103 | — |
 | `SearchService` | testVc237SerpQuality, testVc238BaiduRetry, testVc239SearchNeverThrows, testVc240CleanQuery, testVc247SearchFetcher, testVc125Fixes, testVc129, testVc135SearxngSchema, testVc226 | 125 | testVc122WebSearch, testVc123Engines, testVc124Engines, testVc126, testVc127Wiring, testVc130, testVc133Batch4（323 断言） |
+| `McpServer` | testVc248McpProtocol | 85 | testVc194, testVc195, testVc199, testVc203, testVc206, testVc207, testVc208, testVc215, testVc216, testVc217, testVc220（253 断言） |
+| `McpAuth` | testVc248McpProtocol | 85 | — |
+| `McpParamCheck` | testVc248McpProtocol | 85 | — |
 | `LlamaServerManager.buildCommand` | testVc242ReasoningEffort, testBuildCommand, testVc246StartSpec | 64 | testVc104PortAndKey（30 断言） |
 
 ### 未计分（Android 依赖 / 设计排除）
@@ -77,4 +83,4 @@
 | `SearchConfig` | 29 | 18 | Android: SharedPreferences/Context getters |
 | `SearchForegroundService` | 13 | 14 | Android: Service lifecycle |
 
-报警 1 / 10 项。
+报警 1 / 13 项。

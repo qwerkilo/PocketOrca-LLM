@@ -21,6 +21,16 @@ import com.dawoer.npullm.mcp.notif.McpNotifLogic;
 import com.dawoer.npullm.mcp.notif.NotifConfig;
 import com.dawoer.npullm.mcp.notif.NotifModel;
 import com.dawoer.npullm.mcp.notif.NotifPipeline;
+import com.dawoer.npullm.mcp.McpAuth;
+import com.dawoer.npullm.mcp.McpParamCheck;
+import com.dawoer.npullm.mcp.McpProtocol;
+import com.dawoer.npullm.mcp.McpRateLimit;
+import com.dawoer.npullm.mcp.McpReply;
+import com.dawoer.npullm.mcp.McpResult;
+import com.dawoer.npullm.mcp.McpServer;
+import com.dawoer.npullm.mcp.McpToolDef;
+import com.dawoer.npullm.mcp.McpToolRegistry;
+import com.dawoer.npullm.mcp.McpTrace;
 
 /** Logic tests (run on PC JVM, no device). Same package to reach package-private classes. */
 public final class LlamaLogicTest {
@@ -159,6 +169,7 @@ public final class LlamaLogicTest {
         testVc246SecurityContracts();
         testVc246StartSpec();
         testVc247SearchFetcher();
+        testVc248McpProtocol();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1577,6 +1588,301 @@ public final class LlamaLogicTest {
         // K. The injectable seam is reachable and the real fetcher is default.
         SearchService svcK = new SearchService();
         eq(svcK != null, true, "vc247K: default constructor still works (real HttpFetcher)");
+    }
+
+    // ===== vc248 (codebase-health C1): MCP 协议层可测化 =====
+    // McpServer.handle() 全矩阵（鉴权/Origin/限流/解析/版本协商/严格头/方法分发）
+    // + McpAuth / McpParamCheck 纯核直断。全部 android-free，PC-JVM 门可驱动。
+
+    /** vc248: 真实 McpServer（stub registry + 真实 rate/trace），strict 由参控制。 */
+    static McpServer mcpSrv(String key, String[] origins, McpRateLimit rate, boolean strict) throws Exception {
+        McpTrace trace = new McpTrace(null);
+        McpToolRegistry reg = new McpToolRegistry(rate, trace);
+        org.json.JSONObject echoSchema = new org.json.JSONObject()
+                .put("type", "object")
+                .put("properties", new org.json.JSONObject()
+                        .put("msg", new org.json.JSONObject().put("type", "string")));
+        reg.register(new McpToolDef("echo", "Echo", "echo a string", echoSchema,
+                McpToolDef.LEVEL_READ, args -> McpResult.text(args.optString("msg", ""))));
+        reg.register(new McpToolDef("boom", "Boom", "always throws",
+                new org.json.JSONObject().put("type", "object"),
+                McpToolDef.LEVEL_READ, args -> { throw new IllegalStateException("boom"); }));
+        reg.register(new McpToolDef("hidden", "Hidden", "irreversible, not visible",
+                new org.json.JSONObject().put("type", "object"),
+                McpToolDef.LEVEL_IRREVERSIBLE, args -> McpResult.text("x")));
+        return new McpServer(key, origins, reg, trace, rate, "test-srv", "1.5.5", strict);
+    }
+
+    /** vc248: 常用头（origin+auth 默认给；版本/方法/名可空）。 */
+    static java.util.Map<String, String> mcpHeaders(String hdrV, String method, String name) {
+        java.util.Map<String, String> h = new java.util.HashMap<String, String>();
+        h.put(McpProtocol.HDR_ORIGIN, "https://ok.test");
+        h.put(McpProtocol.HDR_AUTH, "Bearer sk-test-key");
+        if (hdrV != null) h.put(McpProtocol.HDR_PROTOCOL_VERSION, hdrV);
+        if (method != null) h.put(McpProtocol.HDR_METHOD, method);
+        if (name != null) h.put(McpProtocol.HDR_NAME, name);
+        return h;
+    }
+
+    /** vc248: MODERN _meta（协议版本 + clientCapabilities）。 */
+    static org.json.JSONObject mcpModernMeta() throws Exception {
+        return new org.json.JSONObject()
+                .put(McpProtocol.META_PROTOCOL_VERSION, McpProtocol.PREFERRED_VERSION)
+                .put(McpProtocol.META_CLIENT_CAPABILITIES, new org.json.JSONObject());
+    }
+
+    /** vc248: 标准请求体（params 可空）。 */
+    static org.json.JSONObject mcpBody(String rpcMethod, org.json.JSONObject params) throws Exception {
+        return new org.json.JSONObject()
+                .put("jsonrpc", "2.0").put("id", 1).put("method", rpcMethod)
+                .put("params", params == null ? new org.json.JSONObject() : params);
+    }
+
+    static void testVc248McpProtocol() throws Exception {
+        System.out.println("== vc248: MCP protocol layer (handle matrix + McpAuth + McpParamCheck) ==");
+
+        // ---- A. McpAuth 纯核 ----
+        String gk = McpAuth.generateKey();
+        eq(gk.startsWith(McpAuth.KEY_PREFIX), true, "vc248-A1: key 前缀 sk-mcp-");
+        eq(gk.length(), McpAuth.KEY_PREFIX.length() + 32, "vc248-A2: 16 字节 → 32 hex");
+        eq(McpAuth.keyEquals(gk, gk), true, "vc248-A3: 等值 true");
+        eq(McpAuth.keyEquals(gk, gk + "x"), false, "vc248-A4: 长度差 false");
+        eq(McpAuth.keyEquals("sk-mcp-aaa", "sk-mcp-abb"), false, "vc248-A5: 同长异字节 false");
+        eq(McpAuth.keyEquals(null, "x"), false, "vc248-A6: expected null false");
+        eq(McpAuth.keyEquals("x", null), false, "vc248-A7: given null false");
+        eq(McpAuth.extractKey("Bearer abc", null), "abc", "vc248-A8: Bearer 解析");
+        eq(McpAuth.extractKey("bearer abc", null), "abc", "vc248-A9: Bearer 大小写不敏感");
+        eq(McpAuth.extractKey("sk-mcp-xyz", null), "sk-mcp-xyz", "vc248-A10: 无 Bearer 前缀整体返回");
+        eq(McpAuth.extractKey(null, "sk-api"), "sk-api", "vc248-A11: x-api-key 直取");
+        eq(McpAuth.extractKey("Bearer a", "sk-b"), "sk-b", "vc248-A12: x-api-key 优先");
+        eq(McpAuth.extractKey(null, null) == null, true, "vc248-A13: 双 null");
+        eq(McpAuth.extractKey("Bearer", null), "Bearer", "vc248-A14: 仅 Bearer 不算前缀");
+        eq(McpAuth.originAllowed(null, null), true, "vc248-A15: 无 Origin 放行");
+        eq(McpAuth.originAllowed("", null), true, "vc248-A16: 空 Origin 放行");
+        eq(McpAuth.originAllowed("https://evil", null), false, "vc248-A17: 有 Origin 无白名单拒");
+        eq(McpAuth.originAllowed("https://evil", new String[]{}), false, "vc248-A18: 空白名单拒");
+        eq(McpAuth.originAllowed("https://ok", new String[]{"https://ok"}), true, "vc248-A19: 白名单命中");
+        eq(McpAuth.originAllowed("HTTPS://OK", new String[]{"https://ok"}), true, "vc248-A20: 忽略大小写");
+        eq(McpAuth.originAllowed("https://bad", new String[]{"https://ok"}), false, "vc248-A21: 不命中拒");
+        eq(McpAuth.fingerprint("sk-mcp-abcdef"), "sk-mcp-…cdef", "vc248-A22: 尾 4 位");
+        eq(McpAuth.fingerprint(null), "****", "vc248-A23: null 打码");
+        eq(McpAuth.fingerprint("abc"), "****", "vc248-A24: 短 key 打码");
+        eq(McpAuth.sha16("x").length(), 16, "vc248-A25: sha16 长度");
+        eq(McpAuth.sha16(null).equals(McpAuth.sha16("")), true, "vc248-A26: null 当空串");
+        eq(McpAuth.sha16("x").equals(McpAuth.sha16("y")), false, "vc248-A27: 不同输入不同摘要");
+
+        // ---- B. McpParamCheck 纯核 ----
+        org.json.JSONObject schema = new org.json.JSONObject()
+                .put("type", "object")
+                .put("required", new org.json.JSONArray().put("msg"))
+                .put("properties", new org.json.JSONObject()
+                        .put("msg", new org.json.JSONObject().put("type", "string")))
+                .put("additionalProperties", false);
+        eq(McpParamCheck.check(null, new org.json.JSONObject()) == null, true, "vc248-B1: 无 schema 通过");
+        eq(McpParamCheck.check(new org.json.JSONObject(), new org.json.JSONObject()) == null, true, "vc248-B2: 空 schema 通过");
+        eq(McpParamCheck.check(schema, new org.json.JSONObject().put("msg", "hi")) == null, true, "vc248-B3: 合规通过");
+        eq(McpParamCheck.check(schema, new org.json.JSONObject()), "缺必填参数: msg", "vc248-B4: 缺必填");
+        eq(McpParamCheck.check(schema, new org.json.JSONObject().put("msg", "hi").put("x", "y")),
+                "不认识的参数: x", "vc248-B5: 未知参数");
+        eq(McpParamCheck.check(new org.json.JSONObject().put("type", "string"), new org.json.JSONObject()),
+                "schema.type 只支持 object", "vc248-B6: 非 object");
+        eq(McpParamCheck.check(schema, new org.json.JSONObject().put("msg", 123)),
+                "参数类型应为 string: msg", "vc248-B7: 类型错");
+        eq(McpParamCheck.check(schema, new org.json.JSONObject().put("msg", "hi").put("x", 1)),
+                "不认识的参数: x", "vc248-B8: 未知参数优先于类型");
+
+        // ---- C. McpServer.handle() 全矩阵 ----
+        McpRateLimit generous = new McpRateLimit(100000, 60000L);
+        McpServer srv = mcpSrv("sk-test-key", new String[]{"https://ok.test"}, generous, true);
+
+        // /health
+        McpReply h = srv.handle("GET", "/health", null, null);
+        org.json.JSONObject hb = new org.json.JSONObject(h.body);
+        eq(h.status, 200, "vc248-C1: /health 200");
+        eq(hb.optBoolean("ok"), true, "vc248-C2: /health ok");
+        eq(hb.optString("proto"), McpServer.PROTO_TAG, "vc248-C3: /health proto");
+        eq(hb.optInt("tools"), 2, "vc248-C4: /health 可见工具数 2（echo+boom，hidden 不可见）");
+
+        // /info
+        McpReply info = srv.handle("GET", "/info", mcpHeaders(null, null, null), null);
+        org.json.JSONObject ib = new org.json.JSONObject(info.body);
+        eq(info.status, 200, "vc248-C5: /info 200");
+        eq(ib.optJSONArray("tools").length(), 2, "vc248-C6: /info 工具列表 2");
+        eq(ib.optJSONArray("hiddenTools").length(), 1, "vc248-C7: /info hiddenTools 1");
+        java.util.Map<String, String> infoBadH = mcpHeaders(null, null, null);
+        infoBadH.put(McpProtocol.HDR_AUTH, "Bearer wrong");
+        McpReply infoBad = srv.handle("GET", "/info", infoBadH, null);
+        eq(infoBad.status, 401, "vc248-C8: /info 错 key 401");
+
+        // /diagnose
+        java.util.Map<String, String> diagBadH = mcpHeaders(null, null, null);
+        diagBadH.put(McpProtocol.HDR_AUTH, "Bearer wrong");
+        McpReply diagBad = srv.handle("GET", "/diagnose", diagBadH, null);
+        eq(diagBad.status, 401, "vc248-C9: /diagnose 错 key 401");
+        McpReply diag = srv.handle("GET", "/diagnose", mcpHeaders(null, null, null), null);
+        eq(diag.status, 200, "vc248-C10: /diagnose 200（诊断源未接入）");
+        eq(new org.json.JSONObject(diag.body).optString("verdict"), "blocked", "vc248-C11: /diagnose blocked");
+
+        // 405 / 404
+        eq(srv.handle("GET", "/mcp", null, null).status, 405, "vc248-C12: /mcp 非 POST 405");
+        eq(srv.handle("POST", "/nope", null, null).status, 404, "vc248-C13: 非 /mcp 404");
+
+        // 403 Origin
+        java.util.Map<String, String> evilH = mcpHeaders(null, null, null);
+        evilH.put(McpProtocol.HDR_ORIGIN, "https://evil");
+        McpReply r403 = srv.handle("POST", "/mcp", evilH, mcpBody(McpProtocol.M_TOOLS_LIST, null).toString());
+        eq(r403.status, 403, "vc248-C14: Origin 403");
+
+        // 401 key
+        java.util.Map<String, String> badH = mcpHeaders(null, null, null);
+        badH.put(McpProtocol.HDR_AUTH, "Bearer wrong");
+        eq(srv.handle("POST", "/mcp", badH, mcpBody(McpProtocol.M_TOOLS_LIST, null).toString()).status, 401,
+                "vc248-C15: key 401");
+
+        // 400 parse
+        eq(srv.handle("POST", "/mcp", mcpHeaders(null, null, null), "{bad json").status, 400,
+                "vc248-C16: JSON 解析错 400");
+
+        // 429 零配额专用 server
+        McpServer srv429 = mcpSrv("sk-test-key", new String[]{"https://ok.test"},
+                new McpRateLimit(0, 60000L), true);
+        eq(srv429.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_TOOLS_LIST, null).toString()).status, 429, "vc248-C17: 限流 429");
+
+        // 头/body 版本失配
+        java.util.Map<String, String> mismatchH = mcpHeaders("2025-06-18", null, null);
+        org.json.JSONObject modernBody = mcpBody(McpProtocol.M_TOOLS_LIST, new org.json.JSONObject().put("_meta", mcpModernMeta()));
+        McpReply mm = srv.handle("POST", "/mcp", mismatchH, modernBody.toString());
+        eq(mm.status, 400, "vc248-C18: 头/body 版本失配 400");
+        eq(new org.json.JSONObject(mm.body).getJSONObject("error").optInt("code"),
+                McpProtocol.ERR_HEADER_MISMATCH, "vc248-C19: 失配错误码");
+
+        // ERR_VERSION（头未知版本、body 无 _meta，避免先触发头/体失配）
+        java.util.Map<String, String> errVH = mcpHeaders("2099-01-01", null, null);
+        McpReply ev = srv.handle("POST", "/mcp", errVH,
+                mcpBody(McpProtocol.M_TOOLS_LIST, null).toString());
+        eq(ev.status, 400, "vc248-C20: 不支持版本 400");
+        eq(new org.json.JSONObject(ev.body).getJSONObject("error").optInt("code"),
+                McpProtocol.ERR_UNSUPPORTED_VERSION, "vc248-C21: 不支持版本错误码");
+
+        // MODERN 严格头：clientCapabilities 缺失
+        org.json.JSONObject noCaps = mcpBody(McpProtocol.M_TOOLS_LIST, new org.json.JSONObject()
+                .put("_meta", new org.json.JSONObject()
+                        .put(McpProtocol.META_PROTOCOL_VERSION, McpProtocol.PREFERRED_VERSION)));
+        McpReply nc = srv.handle("POST", "/mcp", mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_LIST, null),
+                noCaps.toString());
+        eq(nc.status, 400, "vc248-C22: MODERN 缺 clientCapabilities 400");
+
+        // MODERN 严格头：mcp-method 与 body.method 不一致
+        McpReply md = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, "tools/other", null), modernBody.toString());
+        eq(md.status, 400, "vc248-C23: Mcp-Method 不一致 400");
+
+        // MODERN 严格头：tools/call mcp-name 不一致
+        org.json.JSONObject callBody = mcpBody(McpProtocol.M_TOOLS_CALL, new org.json.JSONObject()
+                .put("_meta", mcpModernMeta()).put("name", "echo")
+                .put("arguments", new org.json.JSONObject().put("msg", "hi")));
+        McpReply mn = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_CALL, "boom"), callBody.toString());
+        eq(mn.status, 400, "vc248-C24: Mcp-Name 不一致 400");
+
+        // MODERN 合法 tools/list
+        McpReply tl = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_LIST, null), modernBody.toString());
+        org.json.JSONObject tlE = new org.json.JSONObject(tl.body);
+        eq(tl.status, 200, "vc248-C25: MODERN tools/list 200");
+        eq(tlE.getJSONObject("result").optString("resultType"), "complete", "vc248-C26: resultType complete");
+        eq(tlE.getJSONObject("result").optLong("ttlMs"), 60000L, "vc248-C27: ttlMs");
+        eq(tlE.getJSONObject("result").optJSONArray("tools").length(), 2, "vc248-C28: tools 数组 2");
+
+        // HANDSHAKE tools/list（无 ttlMs/cacheScope）
+        McpReply tlh = srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_TOOLS_LIST, null).toString());
+        org.json.JSONObject tlhE = new org.json.JSONObject(tlh.body);
+        eq(tlh.status, 200, "vc248-C29: HANDSHAKE tools/list 200");
+        eq(tlhE.getJSONObject("result").has("ttlMs"), false, "vc248-C30: HANDSHAKE 无 ttlMs");
+
+        // M_INITIALIZED 202
+        eq(srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_INITIALIZED, null).toString()).status, 202, "vc248-C31: 通知类 202");
+
+        // M_INITIALIZE 握手协商
+        McpReply init = srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_INITIALIZE,
+                        new org.json.JSONObject().put("protocolVersion", "2025-06-18")).toString());
+        eq(init.status, 200, "vc248-C32: initialize 200");
+        eq(new org.json.JSONObject(init.body).getJSONObject("result").optString("protocolVersion"),
+                "2025-06-18", "vc248-C33: 协商到请求版本");
+        McpReply initU = srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_INITIALIZE,
+                        new org.json.JSONObject().put("protocolVersion", "2099-01-01")).toString());
+        eq(new org.json.JSONObject(initU.body).getJSONObject("result").optString("protocolVersion"),
+                McpProtocol.HANDSHAKE_FALLBACK, "vc248-C34: 未知版本回落");
+        // MODERN initialize → notFound
+        McpReply initM = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_INITIALIZE, null),
+                mcpBody(McpProtocol.M_INITIALIZE,
+                        new org.json.JSONObject().put("_meta", mcpModernMeta())).toString());
+        eq(initM.status, 404, "vc248-C35: MODERN initialize 404");
+
+        // M_DISCOVER MODERN / HANDSHAKE
+        McpReply disc = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_DISCOVER, null),
+                mcpBody(McpProtocol.M_DISCOVER, new org.json.JSONObject().put("_meta", mcpModernMeta())).toString());
+        eq(disc.status, 200, "vc248-C36: MODERN discover 200");
+        eq(new org.json.JSONObject(disc.body).getJSONObject("result").optString("resultType"),
+                "complete", "vc248-C37: discover resultType");
+        eq(srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_DISCOVER, null).toString()).status, 404, "vc248-C38: HANDSHAKE discover 404");
+
+        // M_TOOLS_CALL：空名 / echo / 未知 / boom
+        McpReply cn = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_CALL, null),
+                mcpBody(McpProtocol.M_TOOLS_CALL, new org.json.JSONObject()
+                        .put("_meta", mcpModernMeta()).put("name", "")).toString());
+        eq(cn.status, 400, "vc248-C39: tools/call 空名 400");
+        McpReply echo = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_CALL, "echo"), callBody.toString());
+        org.json.JSONObject echoE = new org.json.JSONObject(echo.body).getJSONObject("result");
+        eq(echo.status, 200, "vc248-C40: echo 200");
+        eq(echoE.optBoolean("isError"), false, "vc248-C41: echo 无错");
+        eq(echoE.getJSONArray("content").getJSONObject(0).optString("text"), "hi", "vc248-C42: echo 返回 msg");
+        McpReply unk = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_CALL, "nope"),
+                mcpBody(McpProtocol.M_TOOLS_CALL, new org.json.JSONObject()
+                        .put("_meta", mcpModernMeta()).put("name", "nope")).toString());
+        eq(new org.json.JSONObject(unk.body).getJSONObject("result").optBoolean("isError"), true,
+                "vc248-C43: 未知工具 isError");
+        eq(new org.json.JSONObject(unk.body).getJSONObject("result").getJSONArray("content")
+                .getJSONObject(0).optString("text").contains("NOT_AVAILABLE"), true,
+                "vc248-C44: 未知工具 NOT_AVAILABLE");
+        McpReply boom = srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_TOOLS_CALL, "boom"),
+                mcpBody(McpProtocol.M_TOOLS_CALL, new org.json.JSONObject()
+                        .put("_meta", mcpModernMeta()).put("name", "boom")).toString());
+        eq(new org.json.JSONObject(boom.body).getJSONObject("result").optBoolean("isError"), true,
+                "vc248-C45: 执行器异常转 isError");
+
+        // M_PING HANDSHAKE / MODERN
+        eq(srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody(McpProtocol.M_PING, null).toString()).status, 200, "vc248-C46: HANDSHAKE ping 200");
+        eq(srv.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, McpProtocol.M_PING, null),
+                mcpBody(McpProtocol.M_PING, new org.json.JSONObject().put("_meta", mcpModernMeta())).toString()).status,
+                404, "vc248-C47: MODERN ping 404");
+
+        // 未知方法
+        McpReply bogus = srv.handle("POST", "/mcp", mcpHeaders(null, null, null),
+                mcpBody("bogus.method", null).toString());
+        eq(bogus.status, 404, "vc248-C48: 未知方法 404");
+        eq(new org.json.JSONObject(bogus.body).getJSONObject("error").optInt("code"),
+                McpProtocol.ERR_METHOD_NOT_FOUND, "vc248-C49: 未知方法错误码");
+
+        // strict=off：mcp-method 不一致不再强制
+        McpServer srvLoose = mcpSrv("sk-test-key", new String[]{"https://ok.test"}, generous, false);
+        McpReply loose = srvLoose.handle("POST", "/mcp",
+                mcpHeaders(McpProtocol.PREFERRED_VERSION, "tools/other", null), modernBody.toString());
+        eq(loose.status, 200, "vc248-C50: strict=off 时 method 不一致放行");
     }
 
     /** vc247: stub Fetcher — canned responses by URL prefix, no network.

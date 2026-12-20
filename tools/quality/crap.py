@@ -78,7 +78,7 @@ the exclusion rationale stays auditable in the report.
 Nothing here is inferred from a directory glob: every entry is named below so a
 reviewer can see exactly what is scored and why.
 
-Scored (WHITELIST, 9 units):
+Scored (WHITELIST, 13 units):
   search/DataSources         no android. refs; static data tables
   search/EngineRegistry      no android. refs; engine table + channel matching
   search/OpenMeteoProvider   no android. refs; HTTP+JSON only
@@ -89,6 +89,12 @@ Scored (WHITELIST, 9 units):
   BmoeSession                named by ticket 06; only 2 android. touches out of
                              396 effective lines (a uid stamp + a PackageInfo
                              read inside one try/catch), the rest is pure IO/HTTP
+  search/SearchService       no android. refs; HTTP seam injectable (vc247) —
+                             dispatch/breaker/merge now gate-testable
+  mcp/McpServer              no android. refs; protocol handle() matrix gate-
+                             testable (vc248, security contract)
+  mcp/McpAuth                no android. refs; key/origin/fingerprint pure logic
+  mcp/McpParamCheck          no android. refs; JSON-schema gate pure logic
   LlamaServerManager.buildCommand   the 5-overload argv builder is pure logic;
                              the rest of the class drives services/binder and is
                              excluded.  Whole-class carve is impossible here
@@ -136,6 +142,9 @@ WHITELIST = [
     ("SpeedTester",        "class",  "app/src/main/java/com/dawoer/npullm/search/SpeedTester.java",         None, "no android. ref; HttpURLConnection only"),
     ("BmoeSession",        "class",  "app/src/main/java/com/dawoer/npullm/BmoeSession.java",                None, "ticket 06 named; 2 android. touches (uid stamp + PackageInfo) out of 396 effective lines"),
     ("SearchService",      "class",  "app/src/main/java/com/dawoer/npullm/search/SearchService.java",       None, "no android. ref; HTTP seam injectable (vc247) — dispatch/breaker/merge now gate-testable"),
+    ("McpServer",          "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpServer.java",          None, "vc248: no android. ref; protocol handle() matrix now gate-testable (security contract)"),
+    ("McpAuth",            "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpAuth.java",            None, "vc248: no android. ref; key/origin/fingerprint pure logic"),
+    ("McpParamCheck",      "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpParamCheck.java",      None, "vc248: no android. ref; JSON-schema gate pure logic"),
     ("LlamaServerManager.buildCommand", "method", "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java", "buildCommand", "the argv builder is pure logic; the rest of the class drives services/binder and is excluded"),
 ]
 
