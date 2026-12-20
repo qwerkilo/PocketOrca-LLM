@@ -33,6 +33,8 @@ import com.dawoer.npullm.mcp.McpToolRegistry;
 import com.dawoer.npullm.mcp.McpTrace;
 import com.dawoer.npullm.mcp.outbox.McpOutboxLogic;
 import com.dawoer.npullm.mcp.shell.McpShellLogic;
+import com.dawoer.npullm.mcp.diag.McpDiagLogic;
+import com.dawoer.npullm.mcp.diag.McpTraceFile;
 
 /** Logic tests (run on PC JVM, no device). Same package to reach package-private classes. */
 public final class LlamaLogicTest {
@@ -175,6 +177,7 @@ public final class LlamaLogicTest {
         testVc249StructuredProviders();
         testVc250McpOutbox();
         testVc251McpShell();
+        testVc252McpDiag();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -2053,6 +2056,216 @@ public final class LlamaLogicTest {
         eq(McpShellLogic.readDenyReason("user", "screen_brightness") != null, true,
                 "vc251-L4: 非法 namespace 读拒");
         eq(McpShellLogic.readDenyReason("system", "bad key!") != null, true, "vc251-L5: 非法 key 读拒");
+    }
+
+    /** vc252 (C6): the environment self-diagnosis layer + JSONL trace file
+     *  (McpDiagLogic + McpTraceFile) driven through the logic gate. McpDiagLogic
+     *  is the "no guessing, no logcat archaeology" verdict layer (ready /
+     *  degraded / blocked, ordered repair steps, per-check iron rules);
+     *  McpTraceFile is the bounded JSONL trace (512B line cap, >=7-digit
+     *  redaction, silent write-failure swallow, single-file rotate). Pure JVM
+     *  (real java.io on a temp dir), no network, no sleep. */
+    static void testVc252McpDiag() throws Exception {
+        System.out.println("== vc252: env self-diagnosis + JSONL trace (McpDiagLogic / McpTraceFile) ==");
+
+        // ---- A. Check construction + toJson ----
+        McpDiagLogic.Check c0 = new McpDiagLogic.Check("svc", "ok", "detail", "hint", false);
+        eq(c0.toJson().has("hint"), true, "vc252-A1: 非空 hint 进 JSON");
+        eq(c0.toJson().getString("name"), "svc", "vc252-A2: name");
+        eq(c0.toJson().getString("status"), "ok", "vc252-A3: status");
+        eq(c0.toJson().getString("detail"), "detail", "vc252-A4: detail");
+        eq(c0.toJson().getBoolean("critical"), false, "vc252-A5: critical false");
+        McpDiagLogic.Check c1 = new McpDiagLogic.Check(null, null, null, null, false);
+        eq(c1.name, "", "vc252-A6: null name -> 空串");
+        eq(c1.status, McpDiagLogic.WARN, "vc252-A7: null status -> warn");
+        eq(c1.detail, "", "vc252-A8: null detail -> 空串");
+        eq(c1.hint, "", "vc252-A9: null hint -> 空串");
+        eq(c1.toJson().has("hint"), false, "vc252-A10: 空 hint 不进 JSON");
+
+        // ---- B. check factories ----
+        eq(McpDiagLogic.ok("n", "d").status, McpDiagLogic.OK, "vc252-B1: ok 工厂");
+        eq(McpDiagLogic.ok("n", "d").critical, false, "vc252-B2: ok 非致命");
+        McpDiagLogic.Check okc = McpDiagLogic.okCritical("n", "d");
+        eq(okc.status, McpDiagLogic.OK, "vc252-B3: okCritical 状态 ok");
+        eq(okc.critical, true, "vc252-B4: okCritical 致命");
+        McpDiagLogic.Check wn = McpDiagLogic.warn("n", "d", "h");
+        eq(wn.status, McpDiagLogic.WARN, "vc252-B5: warn 工厂");
+        eq(wn.hint, "h", "vc252-B6: warn 带 hint");
+        eq(wn.critical, false, "vc252-B7: warn 非致命");
+        McpDiagLogic.Check fl = McpDiagLogic.fail("n", "d", "h");
+        eq(fl.status, McpDiagLogic.FAIL, "vc252-B8: fail 工厂");
+        eq(fl.hint, "h", "vc252-B9: fail 带 hint");
+        McpDiagLogic.Check fc = McpDiagLogic.failCritical("n", "d", "h");
+        eq(fc.status, McpDiagLogic.FAIL, "vc252-B10: failCritical 状态 fail");
+        eq(fc.critical, true, "vc252-B11: failCritical 致命");
+        eq(McpDiagLogic.bool("n", true, "okD", "badD", "h").status, McpDiagLogic.OK, "vc252-B12: bool true -> ok");
+        eq(McpDiagLogic.bool("n", false, "okD", "badD", "h").status, McpDiagLogic.FAIL, "vc252-B13: bool false -> fail");
+        eq(McpDiagLogic.bool("n", false, "okD", "badD", "h").detail, "badD", "vc252-B14: bool false 用 badDetail");
+        eq(McpDiagLogic.bool("n", true, "okD", "badD", "h").detail, "okD", "vc252-B15: bool true 用 okDetail");
+
+        // ---- C. verdict ----
+        eq(McpDiagLogic.verdict(null), McpDiagLogic.V_BLOCKED, "vc252-C1: null -> blocked");
+        eq(McpDiagLogic.verdict(checks(McpDiagLogic.ok("a", "d"))), McpDiagLogic.V_READY, "vc252-C2: 全 ok -> ready");
+        eq(McpDiagLogic.verdict(checks()), McpDiagLogic.V_READY, "vc252-C3: 空 -> ready");
+        eq(McpDiagLogic.verdict(checks(McpDiagLogic.warn("a", "d", "h"))), McpDiagLogic.V_DEGRADED, "vc252-C4: warn -> degraded");
+        eq(McpDiagLogic.verdict(checks(McpDiagLogic.fail("a", "d", "h"))), McpDiagLogic.V_DEGRADED, "vc252-C5: 非致命 fail -> degraded");
+        eq(McpDiagLogic.verdict(checks(McpDiagLogic.failCritical("a", "d", "h"))), McpDiagLogic.V_BLOCKED, "vc252-C6: 致命 fail -> blocked");
+        eq(McpDiagLogic.verdict(checks(McpDiagLogic.failCritical("a", "d", "h"), McpDiagLogic.ok("b", "d"))),
+                McpDiagLogic.V_BLOCKED, "vc252-C7: 致命 fail 优先于 ok");
+        eq(McpDiagLogic.verdict(checks(McpDiagLogic.ok("a", "d"), McpDiagLogic.warn("b", "d", "h"))),
+                McpDiagLogic.V_DEGRADED, "vc252-C8: ok + warn -> degraded");
+        eq(McpDiagLogic.verdict(checks(null, McpDiagLogic.ok("a", "d"))), McpDiagLogic.V_READY, "vc252-C9: null 项跳过");
+
+        // ---- D. next_steps ordering + dedup + cap ----
+        eq(McpDiagLogic.nextSteps(null).length(), 0, "vc252-D1: null -> 空");
+        eq(McpDiagLogic.nextSteps(checks()).length(), 0, "vc252-D2: 空 -> 空");
+        eq(McpDiagLogic.nextSteps(checks(McpDiagLogic.fail("a", "d", ""))).length(), 0, "vc252-D3: 无 hint 不出步骤");
+        eq(McpDiagLogic.nextSteps(checks(McpDiagLogic.fail("a", "d", "h1"))).length(), 1, "vc252-D4: fail 一步");
+        eq(McpDiagLogic.nextSteps(checks(McpDiagLogic.fail("a", "d", "h1"))).getString(0), "a: h1", "vc252-D5: name: hint 格式");
+        java.util.List<McpDiagLogic.Check> ord = checks(
+                McpDiagLogic.warn("w", "d", "hw"),
+                McpDiagLogic.fail("f", "d", "hf"),
+                McpDiagLogic.failCritical("c", "d", "hc"));
+        eq(McpDiagLogic.nextSteps(ord).getString(0), "c: hc", "vc252-D6: 致命 fail 排最前");
+        eq(McpDiagLogic.nextSteps(ord).getString(1), "f: hf", "vc252-D7: 普通 fail 次之");
+        eq(McpDiagLogic.nextSteps(ord).getString(2), "w: hw", "vc252-D8: warn 最后");
+        eq(McpDiagLogic.nextSteps(ord).length(), 3, "vc252-D9: 三条");
+        java.util.List<McpDiagLogic.Check> dup = checks(
+                McpDiagLogic.fail("a", "d", "h1"),
+                McpDiagLogic.warn("a", "d", "h2"));
+        eq(McpDiagLogic.nextSteps(dup).length(), 1, "vc252-D10: 同名去重只留一条");
+        eq(McpDiagLogic.nextSteps(dup).getString(0), "a: h1", "vc252-D11: 保留先出现的");
+        java.util.List<McpDiagLogic.Check> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 12; i++) many.add(McpDiagLogic.fail("n" + i, "d", "h" + i));
+        eq(McpDiagLogic.nextSteps(many).length(), 8, "vc252-D12: 上限 8 条");
+        eq(McpDiagLogic.nextSteps(many).getString(0), "n0: h0", "vc252-D13: 上限仍按序");
+        eq(McpDiagLogic.nextSteps(checks(null, McpDiagLogic.fail("a", "d", "ha"))).getString(0), "a: ha",
+                "vc252-D14: null 项跳过");
+
+        // ---- E. json ----
+        org.json.JSONObject ex = new org.json.JSONObject();
+        ex.put("server", "npullm");
+        ex.put("verdict", "SHOULD_NOT_OVERWRITE");
+        org.json.JSONArray tr = new org.json.JSONArray();
+        tr.put("{\"ts\":1}");
+        org.json.JSONObject j = McpDiagLogic.json(
+                checks(McpDiagLogic.fail("svc", "d", "h"), McpDiagLogic.ok("m", "d")), ex, tr);
+        eq(j.getString("verdict"), McpDiagLogic.V_DEGRADED, "vc252-E1: json 带 verdict");
+        eq(j.getJSONArray("checks").length(), 2, "vc252-E2: checks 平铺");
+        eq(j.getJSONArray("next_steps").length(), 1, "vc252-E3: next_steps");
+        eq(j.getString("server"), "npullm", "vc252-E4: extra 平铺");
+        eq(j.getString("verdict"), McpDiagLogic.V_DEGRADED, "vc252-E5: 已有键不被 extra 覆盖");
+        eq(j.getJSONArray("trace").length(), 1, "vc252-E6: trace 传入");
+        org.json.JSONObject j2 = McpDiagLogic.json(checks(), null, null);
+        eq(j2.getJSONArray("trace").length(), 0, "vc252-E7: trace null -> 空数组");
+        eq(j2.getString("verdict"), McpDiagLogic.V_READY, "vc252-E8: 无检查 -> ready");
+        org.json.JSONObject j3 = McpDiagLogic.json(null, null, null);
+        eq(j3.getJSONArray("checks").length(), 0, "vc252-E9: checks null -> 空");
+        eq(j3.getString("verdict"), McpDiagLogic.V_BLOCKED, "vc252-E10: checks null -> blocked");
+        eq(j3.getJSONArray("next_steps").length(), 0, "vc252-E11: next_steps 空");
+
+        // ---- F. endpointBrief ----
+        eq(McpDiagLogic.endpointBrief(null), "", "vc252-F1: null -> 空");
+        eq(McpDiagLogic.endpointBrief("http://x/y"), "http://x/y", "vc252-F2: 无 query");
+        eq(McpDiagLogic.endpointBrief("http://x/y?key=SECRET"), "http://x/y", "vc252-F3: 截掉 query");
+        eq(McpDiagLogic.endpointBrief("  http://x/y?z=1  "), "http://x/y", "vc252-F4: trim + 截 query");
+        eq(McpDiagLogic.endpointBrief("http://x/?"), "http://x/", "vc252-F5: 空 query 截断");
+        String longUrl = "http://" + repeat("a", 200);
+        eq(McpDiagLogic.endpointBrief(longUrl).length(), 63, "vc252-F6: 限 60 + '...'");
+        eq(McpDiagLogic.endpointBrief(longUrl).endsWith("..."), true, "vc252-F7: 超长带省略号");
+        eq(McpDiagLogic.endpointBrief("http://x/y?q=1" + repeat("a", 100)), "http://x/y", "vc252-F8: query 先于限长");
+
+        // ---- G. firstComponent ----
+        eq(McpDiagLogic.firstComponent(null), "", "vc252-G1: null -> 空");
+        eq(McpDiagLogic.firstComponent("topResumedActivity=ActivityRecord{12ab u0 com.x/.Y t:42}"),
+                "com.x/.Y", "vc252-G2: topResumed 行取组件");
+        eq(McpDiagLogic.firstComponent("ActivityRecord{12ab u0 com.x/.Y t:42}"),
+                "com.x/.Y", "vc252-G3: 无前缀也取含 / 的 token");
+        eq(McpDiagLogic.firstComponent("hello world"), "hello", "vc252-G4: 无 / 取首 token");
+        eq(McpDiagLogic.firstComponent("u0 com.x/.Y"), "com.x/.Y", "vc252-G5: 跳过 u0 取组件");
+        eq(McpDiagLogic.firstComponent("topResumedActivity=" + repeat("z", 200)),
+                repeat("z", 120), "vc252-G6: 超长组件截 120");
+        eq(McpDiagLogic.firstComponent("topResumedActivity=ActivityRecord{12ab u0 u0}"),
+                "ActivityRecord{12ab", "vc252-G7: 无组件 token 取首 token");
+
+        // ---- H. count ----
+        eq(McpDiagLogic.count(null, McpDiagLogic.OK), 0, "vc252-H1: null -> 0");
+        eq(McpDiagLogic.count(checks(), null), 0, "vc252-H2: status null -> 0");
+        eq(McpDiagLogic.count(checks(McpDiagLogic.ok("a", "d"), McpDiagLogic.ok("b", "d")), McpDiagLogic.OK), 2,
+                "vc252-H3: 计数");
+        eq(McpDiagLogic.count(checks(McpDiagLogic.ok("a", "d"), McpDiagLogic.warn("b", "d", "h")), McpDiagLogic.WARN), 1,
+                "vc252-H4: 只数 warn");
+        eq(McpDiagLogic.count(checks(McpDiagLogic.failCritical("a", "d", "h")), McpDiagLogic.FAIL), 1,
+                "vc252-H5: 致命 fail 也算 fail");
+        eq(McpDiagLogic.count(checks(null, McpDiagLogic.ok("a", "d")), McpDiagLogic.OK), 1, "vc252-H6: null 项跳过");
+
+        // ---- I. redact ----
+        eq(McpTraceFile.redact(null), "", "vc252-I1: null -> 空");
+        eq(McpTraceFile.redact("err 1234567"), "err ****", "vc252-I2: ≥7 位数字打码");
+        eq(McpTraceFile.redact("码123456789"), "码****", "vc252-I3: 长数字串整串打码");
+        eq(McpTraceFile.redact("err 123456"), "err 123456", "vc252-I4: <7 位不触");
+        eq(McpTraceFile.redact("a\nb\tc"), "a b c", "vc252-I5: 控制字符换空格");
+        eq(McpTraceFile.redact("a\u007fb"), "a b", "vc252-I6: DEL 换空格");
+        eq(McpTraceFile.redact(repeat("x", 250)).length(), 200, "vc252-I7: 截 200 字");
+        eq(McpTraceFile.redact(""), "", "vc252-I8: 空串");
+        eq(McpTraceFile.redact("err 1234567 then 9876543"), "err **** then ****", "vc252-I9: 多处打码");
+
+        // ---- J. oneLine ----
+        String l0 = McpTraceFile.oneLine(1000L, "tool", "echo", true, 42L, "OK", "ab12", "");
+        eq(l0.contains("\"ts\":1000"), true, "vc252-J1: ts");
+        eq(l0.contains("\"k\":\"tool\""), true, "vc252-J2: kind");
+        eq(l0.contains("\"n\":\"echo\""), true, "vc252-J3: tool");
+        eq(l0.contains("\"ok\":true"), true, "vc252-J4: ok");
+        eq(l0.contains("\"ms\":42"), true, "vc252-J5: ms>0 进 JSON");
+        eq(l0.contains("\"code\":\"OK\""), true, "vc252-J6: code");
+        eq(l0.contains("\"a\":\"ab12\""), true, "vc252-J7: argsHash");
+        eq(l0.contains("err"), false, "vc252-J8: 空 err 不进 JSON");
+        String l1 = McpTraceFile.oneLine(1L, null, null, false, 0L, "", "", "");
+        eq(l1.contains("\"ms\""), false, "vc252-J9: ms=0 不进 JSON");
+        eq(l1.contains("\"k\":\"\""), true, "vc252-J10: kind null -> 空串");
+        eq(l1.contains("\"n\":\"\""), true, "vc252-J11: tool null -> 空串");
+        eq(l1.contains("\"code\""), false, "vc252-J12: 空 code 不进 JSON");
+        eq(l1.contains("\"a\""), false, "vc252-J13: 空 hash 不进 JSON");
+        String lBig = McpTraceFile.oneLine(1L, "tool", repeat("t", 600), false, 1L, "", "", "");
+        eq(lBig.length(), McpTraceFile.MAX_LINE, "vc252-J14: 超长行截到 512");
+        eq(lBig.contains(repeat("t", 600)), false, "vc252-J15: 截断丢掉尾部超长字段");
+        String l2 = McpTraceFile.oneLine(1L, "tool", "t", false, 1L, "", "", "err 1234567");
+        eq(l2.contains("****"), true, "vc252-J16: err 脱敏后才入行");
+        eq(l2.contains("1234567"), false, "vc252-J17: err 原文不出现");
+
+        // ---- K. McpTraceFile 落盘 / 滚动 / tail（真实 java.io 临时目录）----
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vc252").toFile();
+        McpTraceFile tf = new McpTraceFile(dir, null, 0);
+        eq(tf.file().getName(), "trace.jsonl", "vc252-K1: name null -> trace.jsonl");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 10).size(), 0, "vc252-K2: 无文件 tail 空");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 0).size(), 0, "vc252-K3: n<=0 tail 空");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", -5).size(), 0, "vc252-K4: n 负 tail 空");
+        tf.append(null);
+        tf.append("");
+        eq(tf.file().exists(), false, "vc252-K5: null/空 append 不建文件");
+        tf.append(McpTraceFile.oneLine(1L, "tool", "echo", true, 5L, "", "", ""));
+        tf.append(McpTraceFile.oneLine(2L, "tool", "echo", true, 6L, "", "", ""));
+        eq(tf.file().exists(), true, "vc252-K6: append 建文件");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 10).size(), 2, "vc252-K7: tail 全量 2 行");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 1).size(), 1, "vc252-K8: tail 1 行");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 1).get(0).contains("\"ts\":2"), true, "vc252-K9: tail 取最后一行");
+        eq(new String(java.nio.file.Files.readAllBytes(tf.file().toPath()),
+                java.nio.charset.StandardCharsets.UTF_8).endsWith("\n"), true, "vc252-K10: 每行以换行结尾");
+        tf.tool("echo", true, 12L, "OK", "abc", "");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 1).get(0).contains("\"n\":\"echo\""), true, "vc252-K11: tool() 落盘");
+        tf.proto("proto", "detail");
+        eq(McpTraceFile.tail(dir, "trace.jsonl", 1).get(0).contains("\"k\":\"proto\""), true, "vc252-K12: proto() 落盘");
+        java.io.File dir2 = java.nio.file.Files.createTempDirectory("vc252r").toFile();
+        McpTraceFile tf2 = new McpTraceFile(dir2, "t.jsonl", 20);
+        tf2.append("aaaaaaaaaa");
+        tf2.append("bbbbbbbbbb");
+        tf2.append("cccccccccc");
+        eq(new java.io.File(dir2, "t.jsonl.1").exists(), true, "vc252-K13: 超过阈值滚动到 .1");
+        eq(McpTraceFile.tail(dir2, "t.jsonl", 5).get(0).contains("ccc"), true, "vc252-K14: 滚动后当前文件是新行");
+        eq(new String(java.nio.file.Files.readAllBytes(new java.io.File(dir2, "t.jsonl.1").toPath()),
+                java.nio.charset.StandardCharsets.UTF_8).contains("aaa"), true, "vc252-K15: 历史行在 .1");
+        deleteRecursive(dir);
+        deleteRecursive(dir2);
     }
 
     /** vc250 (C3): the outbox decision pipeline (McpOutboxLogic) driven through
@@ -5896,6 +6109,23 @@ public final class LlamaLogicTest {
         StringBuilder sb = new StringBuilder(s.length() * n);
         for (int i = 0; i < n; i++) sb.append(s);
         return sb.toString();
+    }
+
+    /** vc252: 收集诊断检查项（可变长，允许 null 项以测「跳过 null」分支）。 */
+    static java.util.List<McpDiagLogic.Check> checks(McpDiagLogic.Check... cs) {
+        java.util.List<McpDiagLogic.Check> l = new java.util.ArrayList<>();
+        for (McpDiagLogic.Check c : cs) l.add(c);
+        return l;
+    }
+
+    /** vc252: 清掉临时目录（McpTraceFile 落盘测试用）。 */
+    static void deleteRecursive(java.io.File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            java.io.File[] ch = f.listFiles();
+            if (ch != null) for (java.io.File c : ch) deleteRecursive(c);
+        }
+        f.delete();
     }
 
     /** vc149: recall memory block merged into the current user turn instead of a

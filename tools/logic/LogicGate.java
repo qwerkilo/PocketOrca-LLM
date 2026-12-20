@@ -71,6 +71,7 @@ public final class LogicGate {
         run("testVc249StructuredProviders", () -> LlamaLogicTest.testVc249StructuredProviders());
         run("testVc250McpOutbox", () -> LlamaLogicTest.testVc250McpOutbox());
         run("testVc251McpShell", () -> LlamaLogicTest.testVc251McpShell());
+        run("testVc252McpDiag", () -> LlamaLogicTest.testVc252McpDiag());
         // ticket 01 wiring: the fixture-independent methods that read only repo files
         // (or are pure logic) but were missing from the run() list — they were in
         // main() so they never executed in the build gate. Dual-wiring rule (#555):
