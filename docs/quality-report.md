@@ -1,21 +1,21 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`44a02b1`（分支 `master`），采集于 2026-12-20 02:30:46 UTC。
+> 本版本：`3f2e931`（分支 `master`），采集于 2026-12-20 07:44:21 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 逻辑门断言 | 871/0 | LOGIC_GATE_RESULT: 871 passed, 0 failed |
+| 逻辑门断言 | 1012/0 | LOGIC_GATE_RESULT: 1012 passed, 0 failed |
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
 | site-audit HARD/SOFT | 0/8 | HARD=0 / SOFT=8（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
 | APK 确定性 sha | aa6a7aa9c4ad70252aa80a913abdd7236cc4cb6255f02ea1a6a0d4781499b03f | PocketOrca-LLM-v1.5.5-fork-vc248.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
-| 漏接线数 | 0 | MUST-WIRE 集大小（134/59 main/gate，exit 0） |
-| CRaP 代理报警 | 1/报警 13 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
+| 漏接线数 | 0 | MUST-WIRE 集大小（135/60 main/gate，exit 0） |
+| CRaP 代理报警 | 1/报警 14 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
 
@@ -47,6 +47,7 @@
 | `McpServer` | 119 | 19 | 6.26 | 85 | 253 | 0 | **6.26** | — |
 | `McpAuth` | 20 | 7 | 2.86 | 85 | 0 | 0 | **2.86** | — |
 | `McpParamCheck` | 59 | 9 | 6.56 | 85 | 0 | 0 | **6.56** | — |
+| `McpOutboxLogic` | 89 | 30 | 2.97 | 141 | 0 | 0 | **2.97** | — |
 | `LlamaServerManager.buildCommand` | 68 | 1 | 68.00 | 64 | 30 | 0 | **68.00** | ⚠ 报警 |
 
 ### 归属依据（关联断言的来源测试）
@@ -70,6 +71,7 @@
 | `McpServer` | testVc248McpProtocol | 85 | testVc194, testVc195, testVc199, testVc203, testVc206, testVc207, testVc208, testVc215, testVc216, testVc217, testVc220（253 断言） |
 | `McpAuth` | testVc248McpProtocol | 85 | — |
 | `McpParamCheck` | testVc248McpProtocol | 85 | — |
+| `McpOutboxLogic` | testVc250McpOutbox | 141 | — |
 | `LlamaServerManager.buildCommand` | testVc242ReasoningEffort, testBuildCommand, testVc246StartSpec | 64 | testVc104PortAndKey（30 断言） |
 
 ### 未计分（Android 依赖 / 设计排除）
@@ -83,4 +85,4 @@
 | `SearchConfig` | 29 | 18 | Android: SharedPreferences/Context getters |
 | `SearchForegroundService` | 13 | 14 | Android: Service lifecycle |
 
-报警 1 / 13 项。
+报警 1 / 14 项。

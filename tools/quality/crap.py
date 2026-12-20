@@ -78,7 +78,7 @@ the exclusion rationale stays auditable in the report.
 Nothing here is inferred from a directory glob: every entry is named below so a
 reviewer can see exactly what is scored and why.
 
-Scored (WHITELIST, 13 units):
+Scored (WHITELIST, 14 units):
   search/DataSources         no android. refs; static data tables
   search/EngineRegistry      no android. refs; engine table + channel matching
   search/OpenMeteoProvider   no android. refs; HTTP+JSON only
@@ -95,6 +95,8 @@ Scored (WHITELIST, 13 units):
                              testable (vc248, security contract)
   mcp/McpAuth                no android. refs; key/origin/fingerprint pure logic
   mcp/McpParamCheck          no android. refs; JSON-schema gate pure logic
+  mcp/outbox/McpOutboxLogic  no android. refs; outbox decision pipeline pure logic
+                             (redact/whitelist/quiet/backoff/rate/aggregate)
   LlamaServerManager.buildCommand   the 5-overload argv builder is pure logic;
                              the rest of the class drives services/binder and is
                              excluded.  Whole-class carve is impossible here
@@ -145,6 +147,7 @@ WHITELIST = [
     ("McpServer",          "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpServer.java",          None, "vc248: no android. ref; protocol handle() matrix now gate-testable (security contract)"),
     ("McpAuth",            "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpAuth.java",            None, "vc248: no android. ref; key/origin/fingerprint pure logic"),
     ("McpParamCheck",      "class",  "app/src/main/java/com/dawoer/npullm/mcp/McpParamCheck.java",      None, "vc248: no android. ref; JSON-schema gate pure logic"),
+    ("McpOutboxLogic",     "class",  "app/src/main/java/com/dawoer/npullm/mcp/outbox/McpOutboxLogic.java", None, "vc250: no android. ref; outbox decision pipeline pure logic (redact/whitelist/quiet/backoff/rate/aggregate)"),
     ("LlamaServerManager.buildCommand", "method", "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java", "buildCommand", "the argv builder is pure logic; the rest of the class drives services/binder and is excluded"),
 ]
 

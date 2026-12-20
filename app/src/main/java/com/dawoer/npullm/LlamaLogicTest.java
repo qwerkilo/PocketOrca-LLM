@@ -31,6 +31,7 @@ import com.dawoer.npullm.mcp.McpServer;
 import com.dawoer.npullm.mcp.McpToolDef;
 import com.dawoer.npullm.mcp.McpToolRegistry;
 import com.dawoer.npullm.mcp.McpTrace;
+import com.dawoer.npullm.mcp.outbox.McpOutboxLogic;
 
 /** Logic tests (run on PC JVM, no device). Same package to reach package-private classes. */
 public final class LlamaLogicTest {
@@ -171,6 +172,7 @@ public final class LlamaLogicTest {
         testVc247SearchFetcher();
         testVc248McpProtocol();
         testVc249StructuredProviders();
+        testVc250McpOutbox();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -1884,6 +1886,212 @@ public final class LlamaLogicTest {
         McpReply loose = srvLoose.handle("POST", "/mcp",
                 mcpHeaders(McpProtocol.PREFERRED_VERSION, "tools/other", null), modernBody.toString());
         eq(loose.status, 200, "vc248-C50: strict=off 时 method 不一致放行");
+    }
+
+    /** vc250 (C3): the outbox decision pipeline (McpOutboxLogic) driven through
+     *  the logic gate. This is the entire notification gate surface: idempotent
+     *  event ids, redaction (资损/隐私红线), excerpt, whitelist (wildcard),
+     *  body shape, priority, quiet-hours (incl. cross-midnight), exponential
+     *  backoff, hourly wake budget, aggregation window, pending-table trim,
+     *  config coercion, endpoint validation, runUrl and the /v1/runs input
+     *  render. Pure JVM, no network, no sleep. */
+    static void testVc250McpOutbox() throws Exception {
+        System.out.println("== vc250: outbox decision pipeline (McpOutboxLogic) ==");
+
+        // ---- A. idempotent keys ----
+        eq(McpOutboxLogic.sha16("abc"), "ba7816bf8f01cfea", "vc250-A1: sha16 abc prefix");
+        eq(McpOutboxLogic.sha16("x").length(), 16, "vc250-A2: sha16 length 16");
+        eq(McpOutboxLogic.sha16("x").equals(McpOutboxLogic.sha16("x")), true, "vc250-A3: sha16 deterministic");
+        eq(McpOutboxLogic.sha16("x").equals(McpOutboxLogic.sha16("y")), false, "vc250-A4: sha16 distinct input");
+        eq(McpOutboxLogic.sha16(null).length(), 16, "vc250-A5: sha16 null safe (hashes \"null\")");
+        eq(McpOutboxLogic.eventId("src", "dk", 1000L, "dig").length(), 16, "vc250-A6: eventId length");
+        eq(McpOutboxLogic.eventId("src", "dk", 1000L, "dig").equals(McpOutboxLogic.eventId("src", "dk", 1000L, "dig")),
+                true, "vc250-A7: eventId idempotent (same source+dk+ts+digest)");
+        eq(McpOutboxLogic.eventId("src", "dk", 1000L, "dig").equals(McpOutboxLogic.eventId("src", "dk", 2000L, "dig")),
+                false, "vc250-A8: eventId changes with ts");
+        eq(McpOutboxLogic.eventId(null, null, 0L, null).length(), 16, "vc250-A9: eventId null-safe");
+        eq(McpOutboxLogic.dedupeKey("SRC", "com.App", "Hello There!"), "src:com.app:hello there!",
+                "vc250-A10: dedupeKey lowercases+trims");
+        eq(McpOutboxLogic.dedupeKey(null, null, null), "::", "vc250-A11: dedupeKey null-safe");
+        eq(McpOutboxLogic.dedupeKey("A", null, ""), "a::", "vc250-A12: dedupeKey empty parts");
+
+        // ---- B. redaction (资损/隐私防线) ----
+        eq(McpOutboxLogic.redactOut(null), "", "vc250-B1: redact null");
+        eq(McpOutboxLogic.redactOut(""), "", "vc250-B2: redact empty");
+        eq(McpOutboxLogic.redactOut("看 https://x.com/a?b=c 一下"), "看 [链接] 一下", "vc250-B3: URL -> [链接]");
+        eq(McpOutboxLogic.redactOut("访问 www.foo.bar/x"), "访问 [链接]", "vc250-B4: www URL -> [链接]（前缀保留）");
+        eq(McpOutboxLogic.redactOut("价格 ¥1,234.50"), "价格 [金额]", "vc250-B5: 金额 ¥ -> [金额]");
+        eq(McpOutboxLogic.redactOut("只要 88 元"), "只要 [金额]", "vc250-B6: 金额 元 -> [金额]");
+        eq(McpOutboxLogic.redactOut("验证码123456"), "验证码****", "vc250-B7: 验证码 4-8 位 -> ****");
+        eq(McpOutboxLogic.redactOut("订单1234567890"), "订单1234567890", "vc250-B8: 10 位数字不被 CODE 吃（边界）");
+        eq(McpOutboxLogic.redactOut("电话13812345678"), "电话[号码]", "vc250-B9: 手机号 -> [号码]");
+        eq(McpOutboxLogic.redactOut("id ABCDEFGHIJKLMN"), "id [长串]", "vc250-B10: 长串 ID -> [长串]");
+        eq(McpOutboxLogic.redactOut("abc1234567890xyz"), "[长串]", "vc250-B11: 18 位字母数字整串 -> [长串]");
+        eq(McpOutboxLogic.redactOut("¥9.9 元 https://a.b"), "[金额] 元 [链接]", "vc250-B12: URL 先于金额、再替金额");
+        eq(McpOutboxLogic.hasSensitive("看 https://x.com/a"), true, "vc250-B13: hasSensitive URL");
+        eq(McpOutboxLogic.hasSensitive("电话13812345678"), true, "vc250-B14: hasSensitive phone");
+        eq(McpOutboxLogic.hasSensitive("天气不错"), false, "vc250-B15: hasSensitive plain false");
+        eq(McpOutboxLogic.hasSensitive(null), false, "vc250-B16: hasSensitive null false");
+        eq(McpOutboxLogic.hasSensitive(""), false, "vc250-B17: hasSensitive empty false");
+        eq(McpOutboxLogic.hasSensitive("abcdefghijklmn"), false, "vc250-B18: 纯字母长串不触发 sensitive（边界）");
+
+        // ---- C. excerpt ----
+        eq(McpOutboxLogic.excerpt(null, 10), "", "vc250-C1: excerpt null");
+        eq(McpOutboxLogic.excerpt("hello", 10), "hello", "vc250-C2: excerpt within max");
+        eq(McpOutboxLogic.excerpt("  a\nb\r\nc  ", 50), "a b  c", "vc250-C3: excerpt trims+flattens newlines");
+        eq(McpOutboxLogic.excerpt("abcdefgh", 4), "abcd…", "vc250-C4: excerpt over max adds …");
+        String longS = new String(new char[250]).replace('\0', 'x');
+        String ex = McpOutboxLogic.excerpt(longS, 0);
+        eq(ex.length(), 201, "vc250-C5: max<=0 uses EXCERPT_MAX=200 -> 201 with …");
+        eq(ex.endsWith("…"), true, "vc250-C6: … at end");
+
+        // ---- D. whitelist (wildcard) ----
+        eq(McpOutboxLogic.whitelisted("com.tencent.mm", "com.tencent.mm"), true, "vc250-D1: exact match");
+        eq(McpOutboxLogic.whitelisted("COM.TENCENT.MM", "com.tencent.mm"), true, "vc250-D2: case-insensitive");
+        eq(McpOutboxLogic.whitelisted("com.tencent.map", "com.tencent.*"), true, "vc250-D3: prefix wildcard");
+        eq(McpOutboxLogic.whitelisted("com.other.x", "com.tencent.*"), false, "vc250-D4: wildcard non-match");
+        eq(McpOutboxLogic.whitelisted("com.a", " com.a , ,"), true, "vc250-D5: csv trim + empty entries");
+        eq(McpOutboxLogic.whitelisted("", "com.a"), false, "vc250-D6: empty pkg false");
+        eq(McpOutboxLogic.whitelisted("com.a", ""), false, "vc250-D7: empty csv false");
+        eq(McpOutboxLogic.whitelisted("com.a", "  "), false, "vc250-D8: blank csv false");
+        eq(McpOutboxLogic.whitelisted(null, "com.a"), false, "vc250-D9: null pkg false");
+        eq(McpOutboxLogic.whitelisted("com.a", null), false, "vc250-D10: null csv false");
+
+        // ---- E. body shape (非白名单不给原文) ----
+        eq(McpOutboxLogic.bodyFor(false, "微信", "秘密标题", "秘密正文"), "微信 有 1 条通知",
+                "vc250-E1: 非白名单只留计数，不给原文");
+        eq(McpOutboxLogic.bodyFor(false, "", "t", "b"), "某应用 有 1 条通知", "vc250-E2: 空 appLabel -> 某应用");
+        eq(McpOutboxLogic.bodyFor(true, "微信", "验证码123456", null), "验证码****", "vc250-E3: 白名单正文脱敏");
+        eq(McpOutboxLogic.bodyFor(true, "微信", "仅标题", null), "仅标题", "vc250-E4: 只有标题");
+        eq(McpOutboxLogic.bodyFor(true, "微信", null, "仅正文"), "仅正文", "vc250-E5: 只有正文");
+        eq(McpOutboxLogic.bodyFor(true, "微信", "t", "b"), "t：b", "vc250-E6: 标题：正文");
+        eq(McpOutboxLogic.bodyFor(true, "微信", "https://a.b", "http://c.d"), "[链接]：[链接]",
+                "vc250-E7: 脱敏标记本身非空串，仍拼接（不回落）");
+        eq(McpOutboxLogic.bodyFor(true, "微信", "", ""), "微信 有 1 条通知",
+                "vc250-E8: 真正空的标题+正文 -> 回落计数");
+
+        // ---- F. priority / quiet ----
+        eq(McpOutboxLogic.priorityFor("anything", false), McpOutboxLogic.P2, "vc250-F1: 非白名单 P2");
+        eq(McpOutboxLogic.priorityFor("call", true), McpOutboxLogic.P0, "vc250-F2: 来电 P0");
+        eq(McpOutboxLogic.priorityFor("msg", true), McpOutboxLogic.P1, "vc250-F3: 其余白名单 P1");
+        int[] qr = McpOutboxLogic.quietRange("23:00-07:30");
+        eq(qr != null && qr[0] == 1380 && qr[1] == 450, true, "vc250-F4: 跨午夜区间 {1380,450}");
+        int[] qr2 = McpOutboxLogic.quietRange("08:00-10:00");
+        eq(qr2 != null && qr2[0] == 480 && qr2[1] == 600, true, "vc250-F5: 同日区间 {480,600}");
+        eq(McpOutboxLogic.quietRange("23:00-23:00") == null, true, "vc250-F6: 空区间 null");
+        eq(McpOutboxLogic.quietRange(null) == null, true, "vc250-F7: null -> null");
+        eq(McpOutboxLogic.quietRange("10:00") == null, true, "vc250-F8: 无连字符 null");
+        eq(McpOutboxLogic.quietRange("-10:00") == null, true, "vc250-F9: 开头连字符 null");
+        eq(McpOutboxLogic.quietRange("25:00-08:00") == null, true, "vc250-F10: 非法小时 null");
+        eq(McpOutboxLogic.minuteOfDay("23:00"), 1380, "vc250-F11: minuteOfDay 23:00");
+        eq(McpOutboxLogic.minuteOfDay("00:00"), 0, "vc250-F12: minuteOfDay 00:00");
+        eq(McpOutboxLogic.minuteOfDay("07:30"), 450, "vc250-F13: minuteOfDay 07:30");
+        eq(McpOutboxLogic.minuteOfDay("24:00"), -1, "vc250-F14: 非法小时 -1");
+        eq(McpOutboxLogic.minuteOfDay("07:60"), -1, "vc250-F15: 非法分 -1");
+        eq(McpOutboxLogic.minuteOfDay(null), -1, "vc250-F16: null -1");
+        eq(McpOutboxLogic.minuteOfDay("  9 : 05  "), 545, "vc250-F17: 宽松解析 9:05");
+        eq(McpOutboxLogic.inQuiet(1410, qr), true, "vc250-F18: 跨午夜 23:30 在静默");
+        eq(McpOutboxLogic.inQuiet(420, qr), true, "vc250-F19: 跨午夜 07:00 在静默");
+        eq(McpOutboxLogic.inQuiet(450, qr), false, "vc250-F20: 跨午夜 07:30 不在");
+        eq(McpOutboxLogic.inQuiet(480, qr), false, "vc250-F21: 跨午夜 08:00 不在");
+        eq(McpOutboxLogic.inQuiet(510, qr2), true, "vc250-F22: 同日 08:30 在静默");
+        eq(McpOutboxLogic.inQuiet(600, qr2), false, "vc250-F23: 同日 10:00 不在");
+        eq(McpOutboxLogic.inQuiet(1410, "23:00-07:30"), true, "vc250-F24: String 重载");
+        eq(McpOutboxLogic.mayWakeInQuiet(McpOutboxLogic.P0), true, "vc250-F25: P0 穿透静默");
+        eq(McpOutboxLogic.mayWakeInQuiet(McpOutboxLogic.P1), false, "vc250-F26: P1 不穿透");
+        eq(McpOutboxLogic.mayWakeInQuiet(McpOutboxLogic.P2), false, "vc250-F27: P2 不穿透");
+
+        // ---- G. backoff / retry ----
+        eq(McpOutboxLogic.backoffMs(1), 30000L, "vc250-G1: 退避 30s");
+        eq(McpOutboxLogic.backoffMs(2), 120000L, "vc250-G2: 退避 2m");
+        eq(McpOutboxLogic.backoffMs(3), 600000L, "vc250-G3: 退避 10m");
+        eq(McpOutboxLogic.backoffMs(4), 3600000L, "vc250-G4: 退避 1h");
+        eq(McpOutboxLogic.backoffMs(5), 21600000L, "vc250-G5: 退避 6h");
+        eq(McpOutboxLogic.backoffMs(99), 21600000L, "vc250-G6: 超界 -> 6h");
+        eq(McpOutboxLogic.nextRetry(1000L, 2), 121000L, "vc250-G7: nextRetry");
+        eq(McpOutboxLogic.exhausted(4), false, "vc250-G8: 4 次未耗尽");
+        eq(McpOutboxLogic.exhausted(5), true, "vc250-G9: 5 次耗尽");
+        eq(McpOutboxLogic.exhausted(0), false, "vc250-G10: 0 次未耗尽");
+
+        // ---- H. hourly wake budget ----
+        long now = 10000000L;
+        eq(McpOutboxLogic.allowWake(new long[]{}, now, 6), true, "vc250-H1: 空预算允许");
+        long[] six = {now - 1000, now - 2000, now - 3000, now - 4000, now - 5000, now - 6000};
+        eq(McpOutboxLogic.allowWake(six, now, 6), false, "vc250-H2: 6 次达上限拒绝");
+        eq(McpOutboxLogic.allowWake(new long[]{now - 1000, now - 2000, now - 3000, now - 4000, now - 5000}, now, 6),
+                true, "vc250-H3: 5 次允许");
+        eq(McpOutboxLogic.allowWake(new long[]{now - 3700000L}, now, 6), true, "vc250-H4: 1 小时外不算");
+        eq(McpOutboxLogic.allowWake(new long[]{now - 3600000L}, now, 1), true, "vc250-H5: 恰好 1h 被剔除");
+        eq(McpOutboxLogic.allowWake(new long[]{now + 1000}, now, 1), true, "vc250-H6: 未来戳剔除");
+        eq(McpOutboxLogic.allowWake(new long[]{}, now, 0), false, "vc250-H7: max<=0 拒绝");
+        long[] pruned = McpOutboxLogic.pruneStamps(new long[]{now - 1000, now - 3700000L, now + 5000}, now);
+        eq(pruned.length, 1, "vc250-H8: pruneStamps 只留窗口内");
+
+        // ---- I. aggregation / trim ----
+        eq(McpOutboxLogic.sameBatch(0, 45000L, 45000L), true, "vc250-I1: 窗口边界内合并");
+        eq(McpOutboxLogic.sameBatch(0, 45001L, 45000L), false, "vc250-I2: 超出 1ms 不合并");
+        eq(McpOutboxLogic.sameBatch(0, 90000L, 0), false, "vc250-I3: 默认窗口 45s");
+        eq(McpOutboxLogic.dropCount(2001, 2000), 1, "vc250-I4: 超上限丢 1");
+        eq(McpOutboxLogic.dropCount(2000, 2000), 0, "vc250-I5: 恰上限不丢");
+        eq(McpOutboxLogic.dropCount(2005, 0), 5, "vc250-I6: 默认上限 2000");
+
+        // ---- J. config coercion ----
+        org.json.JSONObject o = new org.json.JSONObject();
+        o.put("k_s", "v"); o.put("k_i", 42); o.put("k_b", true); o.put("k_f", 4.7);
+        eq(McpOutboxLogic.cfg(o, "k_s", "d"), "v", "vc250-J1: cfg string present");
+        eq(McpOutboxLogic.cfg(o, "missing", "d"), "d", "vc250-J2: cfg missing -> def");
+        eq(McpOutboxLogic.cfg(o, "k_i", "d"), "d", "vc250-J3: cfg wrong type -> def");
+        eq(McpOutboxLogic.cfg(null, "k", "d"), "d", "vc250-J4: cfg null obj -> def");
+        eq(McpOutboxLogic.cfgBool(o, "k_b", false), true, "vc250-J5: cfgBool true");
+        eq(McpOutboxLogic.cfgBool(o, "missing", true), true, "vc250-J6: cfgBool missing -> def");
+        eq(McpOutboxLogic.cfgInt(o, "k_i", 0), 42, "vc250-J7: cfgInt int");
+        eq(McpOutboxLogic.cfgInt(o, "k_f", 0), 4, "vc250-J8: cfgInt float -> truncate");
+        eq(McpOutboxLogic.cfgInt(o, "missing", 7), 7, "vc250-J9: cfgInt missing -> def");
+        org.json.JSONObject d = McpOutboxLogic.defaultConfig();
+        eq(d.optBoolean("enabled", true), false, "vc250-J10: default enabled=false");
+        eq(d.optString("quiet_hours"), "23:00-07:30", "vc250-J11: default quiet_hours");
+        eq(d.optInt("max_wakeups_per_hour", 0), 6, "vc250-J12: default max_wakeups 6");
+        eq(d.optInt("aggregate_window_s", 0), 45, "vc250-J13: default aggregate_window 45s");
+
+        // ---- K. endpoint / runUrl ----
+        eq(McpOutboxLogic.validEndpoint("http://127.0.0.1:8080"), true, "vc250-K1: http endpoint");
+        eq(McpOutboxLogic.validEndpoint("https://a.b/v1"), true, "vc250-K2: https endpoint");
+        eq(McpOutboxLogic.validEndpoint("ftp://a.b"), false, "vc250-K3: 非 http 拒");
+        eq(McpOutboxLogic.validEndpoint("http://"), false, "vc250-K4: 空 host 拒");
+        eq(McpOutboxLogic.validEndpoint("http:///x"), false, "vc250-K5: 斜杠开头拒");
+        eq(McpOutboxLogic.validEndpoint(" http://a.b/c "), true, "vc250-K6: trim 后合法");
+        eq(McpOutboxLogic.validEndpoint("http://a b"), false, "vc250-K7: 空格拒");
+        eq(McpOutboxLogic.validEndpoint("http://a\nb"), false, "vc250-K8: 换行拒");
+        eq(McpOutboxLogic.validEndpoint("http://a"), true, "vc250-K9: 单字符 host 合法");
+        eq(McpOutboxLogic.validEndpoint(""), false, "vc250-K10: 空串拒");
+        eq(McpOutboxLogic.validEndpoint(null), false, "vc250-K11: null 拒");
+        eq(McpOutboxLogic.runUrl("http://a/"), "http://a/v1/runs", "vc250-K12: runUrl 去尾斜杠");
+        eq(McpOutboxLogic.runUrl("http://a///"), "http://a/v1/runs", "vc250-K13: runUrl 多重尾斜杠");
+        eq(McpOutboxLogic.runUrl(null), "/v1/runs", "vc250-K14: runUrl null");
+
+        // ---- L. /v1/runs input render ----
+        eq(McpOutboxLogic.renderInput(null), "", "vc250-L1: render null");
+        eq(McpOutboxLogic.renderInput(new org.json.JSONArray()), "", "vc250-L2: render empty");
+        org.json.JSONArray ev = new org.json.JSONArray();
+        org.json.JSONObject e1 = new org.json.JSONObject();
+        e1.put("seq", 1); e1.put("kind", "msg"); e1.put("title", "t1"); e1.put("body_excerpt", "b1");
+        org.json.JSONObject e2 = new org.json.JSONObject();
+        e2.put("seq", 2); e2.put("title", "t2"); e2.put("body_excerpt", "");
+        ev.put(e1); ev.put(e2);
+        String r = McpOutboxLogic.renderInput(ev);
+        eq(r.contains("【手机推送】2 条事件"), true, "vc250-L3: header 条数");
+        eq(r.contains("- #1 [msg] t1 — b1"), true, "vc250-L4: 事件带 body_excerpt 用 —");
+        eq(r.contains("- #2 [event] t2"), true, "vc250-L5: 空 body_excerpt 无 —");
+        eq(r.contains("events_poll(since_seq=2)"), true, "vc250-L6: 尾部 since_seq=最后 seq");
+        eq(r.contains("tts_speak"), true, "vc250-L7: 尾部 tts_speak 提示");
+        org.json.JSONArray withNull = new org.json.JSONArray();
+        withNull.put(org.json.JSONObject.NULL);
+        org.json.JSONObject e7 = new org.json.JSONObject();
+        e7.put("seq", 7); e7.put("kind", "k"); e7.put("title", "tt");
+        withNull.put(e7);
+        String r2 = McpOutboxLogic.renderInput(withNull);
+        eq(r2.contains("2 条事件"), true, "vc250-L8: null 条目计入条数但跳过渲染");
+        eq(r2.contains("since_seq=7"), true, "vc250-L9: null 条目后 seq 仍追踪");
     }
 
     /** vc249 (C2): structured-data providers run through the shared Fetcher
