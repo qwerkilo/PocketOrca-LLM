@@ -1,20 +1,20 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`c7826b8`（分支 `master`），采集于 2026-12-20 13:35:39 UTC。
+> 本版本：`401a0de`（分支 `master`），采集于 2026-12-20 13:51:47 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 逻辑门断言 | 1480/0 | LOGIC_GATE_RESULT: 1480 passed, 0 failed |
+| 逻辑门断言 | 1528/0 | LOGIC_GATE_RESULT: 1528 passed, 0 failed |
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
 | site-audit HARD/SOFT | 0/8 | HARD=0 / SOFT=8（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
 | APK 确定性 sha | 4dc4af40c1550d6738181ec223e4425711ab600e1038df54f5448fad65f0fc06 | PocketOrca-LLM-v1.5.5-fork-vc249.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
-| 漏接线数 | 0 | MUST-WIRE 集大小（140/65 main/gate，exit 0） |
+| 漏接线数 | 0 | MUST-WIRE 集大小（141/66 main/gate，exit 0） |
 | CRaP 代理报警 | 1/报警 25 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
@@ -106,5 +106,7 @@
 | `LlamaServerManager` | 341 | 65 | Android: Service/binder glue; only buildCommand is carved out above |
 | `SearchConfig` | 29 | 18 | Android: SharedPreferences/Context getters |
 | `SearchForegroundService` | 13 | 14 | Android: Service lifecycle |
+| `SpeechTts` | 46 | 20 | Android: TTS 管理器绑 Context + sherpa OfflineTts 生命周期（synthesize/ensureLoaded/ready/modelDir）；纯 helper（writeWav/writeWavPcm16/esc）已由 testVc256 反射驱动 |
+| `SpeechAsrServer` | 87 | 12 | Android: NanoHTTPD 服务端绑 Context/Shizuku shell（serve/body/run）；纯 helper（looksLikeAudio）已由 testVc256 反射驱动 |
 
 报警 1 / 25 项。

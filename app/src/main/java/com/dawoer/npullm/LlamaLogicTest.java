@@ -188,6 +188,7 @@ public final class LlamaLogicTest {
         testVc253RagServer();
         testVc254McpDataLayer();
         testVc255ToolUi();
+        testVc256SpeechAudio();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -2569,6 +2570,131 @@ public final class LlamaLogicTest {
         eq(w5 == null, false, "vc255-C18: Override 行非法 → 回落物理");
         eq(w5[0], 1080, "vc255-C19: 回落物理宽");
         eq(w5[1], 2340, "vc255-C20: 回落物理高");
+    }
+
+    /** vc256: 语音域二进制契约 —— SpeechTts 的 WAV 落盘（writeWav / writeWavPcm16）
+     *  与 SpeechAsrServer 的音频魔数门（looksLikeAudio）。
+     *  三个方法全是 `com.dawoer.npullm.speech` 包的**包私有 static**，LlamaLogicTest
+     *  跨包不可直调 → 用反射（纯测试，零生产改动；重命名会让门在运行时炸，不会静默）。
+     *  WAV 头是「静默坏掉」高发区（字节序/尺寸字段错一个就整段不可播），
+     *  looksLikeAudio 是「上传文件算不算音频」的 ASR 门。纯 JVM，用临时文件。
+     *  断言全用直调 eq()（CRaP 的门内断言是 eq( 的静态计数，helper 内的不计）。 */
+    static int le32(byte[] b, int o) { return (b[o] & 0xff) | ((b[o + 1] & 0xff) << 8) | ((b[o + 2] & 0xff) << 16) | ((b[o + 3] & 0xff) << 24); }
+    static int le16(byte[] b, int o) { return (short) ((b[o] & 0xff) | ((b[o + 1] & 0xff) << 8)); }
+    static byte[] fileBytes(java.io.File f) throws Exception { return java.nio.file.Files.readAllBytes(f.toPath()); }
+    static void writeBytes(java.io.File f, byte[] b) throws Exception {
+        java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+        fo.write(b); fo.close();
+    }
+
+    static void testVc256SpeechAudio() throws Exception {
+        System.out.println("== vc256: speech binary contracts (writeWav / writeWavPcm16 / looksLikeAudio) ==");
+        java.lang.reflect.Method writeWav = Class.forName("com.dawoer.npullm.speech.SpeechTts")
+                .getDeclaredMethod("writeWav", java.io.File.class, float[].class, int.class);
+        writeWav.setAccessible(true);
+        java.lang.reflect.Method writeWavPcm16 = Class.forName("com.dawoer.npullm.speech.SpeechTts")
+                .getDeclaredMethod("writeWavPcm16", java.io.File.class, byte[].class, int.class);
+        writeWavPcm16.setAccessible(true);
+        java.lang.reflect.Method looksLikeAudio = Class.forName("com.dawoer.npullm.speech.SpeechAsrServer")
+                .getDeclaredMethod("looksLikeAudio", java.io.File.class);
+        looksLikeAudio.setAccessible(true);
+        java.lang.reflect.Method esc = Class.forName("com.dawoer.npullm.speech.SpeechTts")
+                .getDeclaredMethod("esc", String.class);
+        esc.setAccessible(true);
+
+        // ---- A. writeWav：float→16-bit PCM + RIFF/fmt/data LE 头 ----
+        // 头布局（LE）：RIFF[4] size[4] WAVE[4] fmt [4] 16[4] PCM[2] mono[2] sr[4]
+        //              byteRate[4] align[2] bits[2] data[4] dataLen[4] PCM...
+        java.io.File f1 = java.io.File.createTempFile("vc256w", ".wav");
+        try {
+            writeWav.invoke(null, f1, new float[]{0f, 0.5f, -1f, 1.5f, -2f, 0.25f}, 22050);
+            byte[] b = fileBytes(f1);
+            eq(new String(b, 0, 4, "US-ASCII"), "RIFF", "vc256-A1: RIFF 魔数");
+            eq(le32(b, 4), 36 + 12, "vc256-A2: RIFF 块长 = 36 + dataLen（12B = 6 样本×2）");
+            eq(new String(b, 8, 4, "US-ASCII"), "WAVE", "vc256-A3: WAVE 标记");
+            eq(new String(b, 12, 4, "US-ASCII"), "fmt ", "vc256-A4: fmt 块标记");
+            eq(le32(b, 16), 16, "vc256-A5: fmt 块长 16");
+            eq(le16(b, 20), 1, "vc256-A6: PCM 编码（LE16）");
+            eq(le16(b, 22), 1, "vc256-A7: 单声道（LE16）");
+            eq(le32(b, 24), 22050, "vc256-A8: 采样率（LE）");
+            eq(le32(b, 28), 22050 * 2, "vc256-A9: 字节率 = sr×2（LE）");
+            eq(le16(b, 32), 2, "vc256-A10: 块对齐 2（LE16）");
+            eq(le16(b, 34), 16, "vc256-A11: 位深 16（LE16）");
+            eq(new String(b, 36, 4, "US-ASCII"), "data", "vc256-A12: data 块标记");
+            eq(le32(b, 40), 12, "vc256-A13: data 长（LE）");
+            eq(b.length, 44 + 12, "vc256-A14: 文件总长 = 44 + data");
+            // PCM 样本（LE16）：0→0；0.5→16383；-1→-32767；1.5 钳制→32767；
+            // -2 钳制→-32767；0.25→8191
+            eq(le16(b, 44), 0, "vc256-A15: 样本0 = 0");
+            eq(le16(b, 46), 16383, "vc256-A16: 样本1 = 0.5×32767");
+            eq(le16(b, 48), -32767, "vc256-A17: 样本2 = -1×32767");
+            eq(le16(b, 50), 32767, "vc256-A18: 样本3 钳制到 +1 → 32767");
+            eq(le16(b, 52), -32767, "vc256-A19: 样本4 钳制到 -1 → -32767");
+            eq(le16(b, 54), 8191, "vc256-A20: 样本5 = 0.25×32767");
+        } finally { f1.delete(); }
+
+        // ---- B. writeWav：rate=0 → 默认率 22050 ----
+        java.io.File f2 = java.io.File.createTempFile("vc256w", ".wav");
+        try {
+            writeWav.invoke(null, f2, new float[]{0f}, 0);
+            byte[] b = fileBytes(f2);
+            eq(le32(b, 24), 22050, "vc256-B1: rate=0 → 默认 22050（LE）");
+            eq(le32(b, 4), 38, "vc256-B2: RIFF 块长 = 36 + 2");
+            eq(b.length, 46, "vc256-B3: 单样本文件总长 46");
+        } finally { f2.delete(); }
+
+        // ---- C. writeWavPcm16：已是 16bit PCM 的 WAV 落盘（vc167 录音/上传共用）----
+        java.io.File f3 = java.io.File.createTempFile("vc256p", ".wav");
+        try {
+            writeWavPcm16.invoke(null, f3, new byte[]{1, 2, 3, 4}, 0);
+            byte[] b = fileBytes(f3);
+            eq(le32(b, 24), 16000, "vc256-C1: 默认率 16000（LE）");
+            eq(le32(b, 4), 40, "vc256-C2: RIFF 块长 = 36 + 4");
+            eq(le16(b, 22), 1, "vc256-C3: 单声道（LE16）");
+            eq((int) b[44], 1, "vc256-C4: PCM 字节原样（首字节）");
+            eq((int) b[45], 2, "vc256-C5: PCM 字节原样（2）");
+            eq((int) b[46], 3, "vc256-C6: PCM 字节原样（3）");
+            eq((int) b[47], 4, "vc256-C7: PCM 字节原样（4）");
+        } finally { f3.delete(); }
+
+        // ---- D. looksLikeAudio：7 种容器魔数 + 守卫 ----
+        java.io.File fa = java.io.File.createTempFile("vc256a", ".bin");
+        try {
+            writeBytes(fa, new byte[]{'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E'});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D1: RIFF wav → 是音频");
+            writeBytes(fa, new byte[]{'I', 'D', '3', 3, 0, 0, 0, 0, 0, 0, 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D2: ID3 mp3 → 是音频");
+            writeBytes(fa, new byte[]{(byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D3: 裸 MP3/AAC 帧（FF E0）→ 是音频");
+            writeBytes(fa, new byte[]{0, 0, 0, 0x1C, 'f', 't', 'y', 'p', 'M', 'P', '4', ' '});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D4: ftyp m4a/mp4 → 是音频");
+            writeBytes(fa, new byte[]{'O', 'g', 'g', 'S', 0, 0, 0, 0, 0, 0, 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D5: OggS → 是音频");
+            writeBytes(fa, new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3, 0, 0, 0, 0, 0, 0, 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D6: WebM/MKV → 是音频");
+            writeBytes(fa, new byte[]{'f', 'L', 'a', 'C', 0, 0, 0, 0, 0, 0, 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D7: fLaC → 是音频");
+            // 负例与边界
+            writeBytes(fa, new byte[]{'h', 'e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd', '!'});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), false, "vc256-D8: 纯文本 12B → 不是音频");
+            writeBytes(fa, new byte[]{(byte) 0xFF, (byte) 0xDF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), false, "vc256-D9: FF DF（0xDF&0xE0≠0xE0）→ 不是音频");
+            writeBytes(fa, new byte[]{'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E', 0, 0});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D10: 14B RIFF 仍是音频");
+            writeBytes(fa, new byte[]{'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E'});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), true, "vc256-D11: 恰好 12B RIFF 也是音频");
+            writeBytes(fa, new byte[]{'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V'});
+            eq((Boolean) looksLikeAudio.invoke(null, fa), false, "vc256-D12: 11B（<12）→ 不是音频");
+            eq((Boolean) looksLikeAudio.invoke(null, (Object) null), false, "vc256-D13: null → 不是音频");
+            eq((Boolean) looksLikeAudio.invoke(null, new java.io.File("/tmp/vc256-no-such")), false,
+                    "vc256-D14: 文件不存在 → 不是音频");
+        } finally { fa.delete(); }
+
+        // ---- E. esc：人话转义（null/换行折叠/引号/反斜杠）----
+        eq((String) esc.invoke(null, new Object[]{null}), "", "vc256-E1: esc(null) → 空串");
+        eq((String) esc.invoke(null, "a\nb\rc"), "a b c", "vc256-E2: 换行/回车折叠成空格");
+        eq((String) esc.invoke(null, "a\"b"), "a\\\"b", "vc256-E3: 双引号转义");
+        eq((String) esc.invoke(null, "a\\b"), "a\\\\b", "vc256-E4: 反斜杠转义");
     }
 
     /** vc252: 环境自诊与 JSONL trace（McpDiagLogic / McpTraceFile）驱动。

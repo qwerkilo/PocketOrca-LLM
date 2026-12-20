@@ -195,6 +195,10 @@ EXCLUDED = [
     ("LlamaServerManager",       "class",  "app/src/main/java/com/dawoer/npullm/LlamaServerManager.java",       None, "Android: Service/binder glue; only buildCommand is carved out above"),
     ("SearchConfig",              "class",  "app/src/main/java/com/dawoer/npullm/search/SearchConfig.java",     None, "Android: SharedPreferences/Context getters"),
     ("SearchForegroundService",   "class",  "app/src/main/java/com/dawoer/npullm/search/SearchForegroundService.java", None, "Android: Service lifecycle"),
+    ("SpeechTts",                "class",  "app/src/main/java/com/dawoer/npullm/speech/SpeechTts.java",        None,
+     "Android: TTS 管理器绑 Context + sherpa OfflineTts 生命周期（synthesize/ensureLoaded/ready/modelDir）；纯 helper（writeWav/writeWavPcm16/esc）已由 testVc256 反射驱动"),
+    ("SpeechAsrServer",          "class",  "app/src/main/java/com/dawoer/npullm/speech/SpeechAsrServer.java", None,
+     "Android: NanoHTTPD 服务端绑 Context/Shizuku shell（serve/body/run）；纯 helper（looksLikeAudio）已由 testVc256 反射驱动"),
 ]
 
 # LlamaLogicTest / LogicGate are the only assertion sources (the 4 Playwright
