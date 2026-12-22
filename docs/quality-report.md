@@ -1,20 +1,20 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`401a0de`（分支 `master`），采集于 2026-12-20 13:51:47 UTC。
+> 本版本：`3988701`（分支 `master`），采集于 2026-12-22 01:31:32 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 逻辑门断言 | 1528/0 | LOGIC_GATE_RESULT: 1528 passed, 0 failed |
+| 逻辑门断言 | 1860/0 | LOGIC_GATE_RESULT: 1860 passed, 0 failed |
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
-| site-audit HARD/SOFT | 0/8 | HARD=0 / SOFT=8（66 组合八维审计，exit 0） |
+| site-audit HARD/SOFT | 0/20 | HARD=0 / SOFT=20（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
 | APK 确定性 sha | 4dc4af40c1550d6738181ec223e4425711ab600e1038df54f5448fad65f0fc06 | PocketOrca-LLM-v1.5.5-fork-vc249.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
-| 漏接线数 | 0 | MUST-WIRE 集大小（141/66 main/gate，exit 0） |
+| 漏接线数 | 0 | MUST-WIRE 集大小（162/86 main/gate，exit 0） |
 | CRaP 代理报警 | 1/报警 25 项 | CRaP 代理指标（目标 10，零依赖）：1 项超过目标；见下方 CRaP 段落（exit 0） |
 
 ## CRaP 代理指标（目标 10，零依赖）
@@ -44,7 +44,7 @@
 | `SpeedTester` | 22 | 4 | 5.50 | 无断言 | 24 | 0 | **5.50** | — |
 | `BmoeSession` | 110 | 23 | 4.78 | 103 | 0 | 0 | **4.78** | — |
 | `SearchService` | 279 | 58 | 4.81 | 125 | 323 | 0 | **4.81** | — |
-| `McpServer` | 119 | 19 | 6.26 | 85 | 253 | 0 | **6.26** | — |
+| `McpServer` | 119 | 19 | 6.26 | 108 | 253 | 0 | **6.26** | — |
 | `McpAuth` | 20 | 7 | 2.86 | 85 | 0 | 0 | **2.86** | — |
 | `McpParamCheck` | 59 | 9 | 6.56 | 85 | 0 | 0 | **6.56** | — |
 | `McpOutboxLogic` | 89 | 30 | 2.97 | 141 | 0 | 0 | **2.97** | — |
@@ -79,7 +79,7 @@
 | `SpeedTester` | 无 | 无断言 | testVc130（24 断言） |
 | `BmoeSession` | testVc242ReasoningEffort, testBmoeProtocol, testBmoeBuildCommand, testBmoeLibClosure, testVc113MoeCompat, testVc118Batch1 | 103 | — |
 | `SearchService` | testVc237SerpQuality, testVc238BaiduRetry, testVc239SearchNeverThrows, testVc240CleanQuery, testVc247SearchFetcher, testVc125Fixes, testVc129, testVc135SearxngSchema, testVc226 | 125 | testVc122WebSearch, testVc123Engines, testVc124Engines, testVc126, testVc127Wiring, testVc130, testVc133Batch4（323 断言） |
-| `McpServer` | testVc248McpProtocol | 85 | testVc194, testVc195, testVc199, testVc203, testVc206, testVc207, testVc208, testVc215, testVc216, testVc217, testVc220（253 断言） |
+| `McpServer` | testVc248McpProtocol, testVc274, testVc275 | 108 | testVc194, testVc195, testVc199, testVc203, testVc206, testVc207, testVc208, testVc215, testVc216, testVc217, testVc220（253 断言） |
 | `McpAuth` | testVc248McpProtocol | 85 | — |
 | `McpParamCheck` | testVc248McpProtocol | 85 | — |
 | `McpOutboxLogic` | testVc250McpOutbox | 141 | — |
@@ -102,11 +102,11 @@
 
 | 排除单元 | 判定点 | 方法数 | 排除理由 |
 |---|---|---|---|
-| `MainActivity` | 711 | 249 | Android: Activity/WebView/Context; not instantiable on the PC JVM |
-| `LlamaServerManager` | 341 | 65 | Android: Service/binder glue; only buildCommand is carved out above |
+| `MainActivity` | 730 | 260 | Android: Activity/WebView/Context; not instantiable on the PC JVM |
+| `LlamaServerManager` | 366 | 73 | Android: Service/binder glue; only buildCommand is carved out above |
 | `SearchConfig` | 29 | 18 | Android: SharedPreferences/Context getters |
 | `SearchForegroundService` | 13 | 14 | Android: Service lifecycle |
-| `SpeechTts` | 46 | 20 | Android: TTS 管理器绑 Context + sherpa OfflineTts 生命周期（synthesize/ensureLoaded/ready/modelDir）；纯 helper（writeWav/writeWavPcm16/esc）已由 testVc256 反射驱动 |
+| `SpeechTts` | 64 | 25 | Android: TTS 管理器绑 Context + sherpa OfflineTts 生命周期（synthesize/ensureLoaded/ready/modelDir）；纯 helper（writeWav/writeWavPcm16/esc）已由 testVc256 反射驱动 |
 | `SpeechAsrServer` | 87 | 12 | Android: NanoHTTPD 服务端绑 Context/Shizuku shell（serve/body/run）；纯 helper（looksLikeAudio）已由 testVc256 反射驱动 |
 
 报警 1 / 25 项。

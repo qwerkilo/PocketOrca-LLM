@@ -76,6 +76,31 @@ public final class LogicGate {
         run("testVc254McpDataLayer", () -> LlamaLogicTest.testVc254McpDataLayer());
         run("testVc255ToolUi", () -> LlamaLogicTest.testVc255ToolUi());
         run("testVc256SpeechAudio", () -> LlamaLogicTest.testVc256SpeechAudio());
+        // testVc213 (upstream v1.5.6 版): 读 App 源码断言 MCP key 重置/tts_speak/messages_send，
+        // 全部是仓内文件，可运行 → 接线（vc212/261 读仓外 vendor 产物，见 wiring-check UNWIREABLE）。
+        run("testVc213", () -> LlamaLogicTest.testVc213());
+        // ---- upstream v1.5.6 测试（合并自 3109b55，与本 fork 同名但后缀不同，不冲突）----
+        run("testVc246", () -> LlamaLogicTest.testVc246());
+        run("testVc247", () -> LlamaLogicTest.testVc247());
+        run("testVc248", () -> LlamaLogicTest.testVc248());
+        run("testVc249", () -> LlamaLogicTest.testVc249());
+        run("testVc250", () -> LlamaLogicTest.testVc250());
+        run("testVc251", () -> LlamaLogicTest.testVc251());
+        run("testVc254", () -> LlamaLogicTest.testVc254());
+        run("testVc256", () -> LlamaLogicTest.testVc256());
+        run("testVc257", () -> LlamaLogicTest.testVc257());
+        // testVc261 读 author-machine vendor-litert/classes.jar（不在仓库）→ 自动 EXCLUDED（warn only）
+        run("testVc262", () -> LlamaLogicTest.testVc262());
+        run("testVc263", () -> LlamaLogicTest.testVc263());
+        run("testVc264", () -> LlamaLogicTest.testVc264());
+        // testVc265 读 author-machine run-jvm-test.sh（不在仓库）→ 自动 EXCLUDED（warn only）
+        run("testVc269", () -> LlamaLogicTest.testVc269());
+        run("testVc270", () -> LlamaLogicTest.testVc270());
+        run("testVc271", () -> LlamaLogicTest.testVc271());
+        run("testVc272", () -> LlamaLogicTest.testVc272());
+        run("testVc273", () -> LlamaLogicTest.testVc273());
+        run("testVc274", () -> LlamaLogicTest.testVc274());
+        run("testVc275", () -> LlamaLogicTest.testVc275());
         // ticket 01 wiring: the fixture-independent methods that read only repo files
         // (or are pure logic) but were missing from the run() list — they were in
         // main() so they never executed in the build gate. Dual-wiring rule (#555):

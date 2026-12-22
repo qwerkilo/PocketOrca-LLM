@@ -38,6 +38,17 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_FILE = os.path.join(REPO, "app/src/main/java/com/dawoer/npullm/LlamaLogicTest.java")
 GATE_FILE = os.path.join(REPO, "tools/logic/LogicGate.java")
 
+# Methods that read repo-missing vendor artifacts through opaque helper calls
+# (VendorDsp.needed(File) / Files.readAllBytes(File.toPath()) on a vendor dir,
+# md5(path)) that PathResolver resolves as soft/unknown, so the auto-exclusion
+# in classify_method does not fire. Wiring them would fail the gate on missing
+# vendor data (author-machine), not on an App bug — same convention as the
+# auto-EXCLUDED set, but the reads are invisible to the resolver.
+UNWIREABLE = {
+    "testVc212": "vendor-libs/*.so (author-machine, not shipped)",
+    "testVc261": "vendor-litert/* (upstream author-machine, not shipped)",
+}
+
 # ---- helpers ----------------------------------------------------------------
 
 def read_file(path):
@@ -414,6 +425,9 @@ def main():
             # not a test method (e.g. a helper or static import) — ignore
             continue
         hard, soft = method_read_paths(bodies[name])
+        if name in UNWIREABLE:
+            excluded.append((name, [UNWIREABLE[name]]))
+            continue
         kind, missing = classify_method(name, bodies[name])
         if verbose:
             repo_hard = sorted(p for p in hard if os.path.exists(os.path.join(REPO, p)))

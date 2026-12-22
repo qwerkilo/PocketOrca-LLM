@@ -196,8 +196,13 @@ function __run(){
   }
   // 6) pointer-events:none on interactive
   for(const el of act.querySelectorAll(INTER)){
-    if(__vis(el) && getComputedStyle(el).pointerEvents==="none" && !el.closest(".disabled"))
-      out.pointerNone.push(el.tagName+"."+(el.className||""));
+    if(!(__vis(el) && getComputedStyle(el).pointerEvents==="none" && !el.closest(".disabled"))) continue;
+    // single-option segment (a .seg with exactly one button) is an informational
+    // indicator, not a dead interactive control — e.g. the v1.5.6 MOE engine chip
+    // (moeSeg holds one always-.active MOE button, pointer-events:none by design).
+    const seg = el.closest(".seg");
+    if (seg && seg.querySelectorAll("button").length <= 1) continue;
+    out.pointerNone.push(el.tagName+"."+(el.className||""));
   }
   return out;
 }

@@ -4,11 +4,11 @@
 
 **A local LLM server built for Qualcomm chips**
 
-Hexagon NPU · Adreno GPU · CPU — three engines + MTP speculative decoding · MoE expert streaming up to 35B on a 12 GB phone · OpenAI-compatible endpoint · Built-in SearXNG-compatible search service · Built-in RAG knowledge base with chat memory · Speech services · MCP server (29 tools) · Notification summarization & proactive push · Local inference, nothing uploaded
+llama.cpp (Hexagon NPU · Adreno GPU · CPU) · MOE expert streaming · LiteRT — + MTP speculative decoding · 35B-class MoE on a 12 GB phone · OpenAI-compatible endpoint · Built-in SearXNG-compatible search service · Built-in RAG knowledge base with chat memory · Speech services · MCP server (29 tools) · Notification summarization & proactive push · Local inference, nothing uploaded
 
 Free forever · No ads · No in-app purchases
 
-[Download latest](../../releases/latest) · [User Guide](docs/USER-GUIDE.md) · [Release notes](docs/RELEASE-NOTES-v1.5.5.en.md) · [Fork build v1.5.5 (vc244)](docs/RELEASE-NOTES-fork-vc244.en.md) · [Report an issue](../../issues)
+[Download latest](../../releases/latest) · [User Guide](docs/USER-GUIDE.md) · [Release notes](docs/RELEASE-NOTES-v1.5.6.en.md) · [Fork build v1.5.5 (vc244)](docs/RELEASE-NOTES-fork-vc244.en.md) · [Report an issue](../../issues)
 
 [中文](README.zh-CN.md)
 
@@ -21,11 +21,15 @@ Free forever · No ads · No in-app purchases
 > This app ships **no model files** — download a GGUF model yourself after installing (see [User Guide §2](docs/USER-GUIDE.md#2-download-models)).<br>
 > Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Many thanks to the open-source community.
 
+| llama.cpp | MOE | LiteRT |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/llama.cpp.gif" width="240"> | <img src="docs/screenshots/MOE.gif" width="240"> | <img src="docs/screenshots/LiteRT.gif" width="240"> |
+
 ## What is it
 
 PocketOrca-LLM turns your Snapdragon phone into an LLM server for your local network:
 
-- **Three engines, on demand**: Hexagon NPU / Adreno GPU (OpenCL) / CPU — pick per device and model quantization
+- **Three engine backends, on demand**: llama.cpp (Hexagon NPU / Adreno GPU / CPU) / MOE expert streaming / LiteRT (.litertlm models, GPU via OpenCL) — pick per device and model
 - **MoE expert streaming (hidden profile)**: run 35B-class MoE models (e.g. Qwen3.6-35B-A3B) on a 12 GB phone — ~5-6 token/s on a Galaxy S25 via expert streaming from storage (O_DIRECT); appears automatically when the model browser detects an MoE model
 - **Built-in search service (SearXNG-compatible)**: a local `/search?format=json` endpoint serving 6 engines (Bing / Baidu / Sogou / DuckDuckGo / Wikipedia / GitHub) — plug any agent straight into your phone for web search, no intermediate server; structured direct answers for stock & weather queries, per-engine circuit breakers, configurable port (default 8081)
 - **Web-connected chat**: with both the inference server and the search service running, the Chat page can search the web while answering

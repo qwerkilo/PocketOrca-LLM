@@ -34,12 +34,12 @@
 #   TC     toolchain cache dir ($POCKETORCA_TOOLCHAIN or the default)
 
 # ---- 7-jar compile classpath (single source of truth for jar versions) -------
-LOGIC_GATE_CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar"
+LOGIC_GATE_CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar:$TC/litertlm-android-0.16.1.jar"
 
 # Runtime classpath tail: org-json BEFORE android.jar so the real JSONObject wins
 # (a stdlib android.jar JSONObject would shadow it); jsoup is needed by the
 # serp-parsing assertions at runtime. Mirrors fork-build.sh's logic-test step.
-LOGIC_GATE_RUN_CP="$ROOT/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar"
+LOGIC_GATE_RUN_CP="$ROOT/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar:$TC/litertlm-android-0.16.1.jar:$TC/kotlin-stdlib-1.9.24.jar"
 
 LOGIC_GATE_GATE_SRC="$ROOT/tools/logic/LogicGate.java"
 
@@ -77,7 +77,9 @@ logic_gate_compile() {
 #   Echoes the gate's output (stdout + stderr, as the original callers did) to
 #   stdout; returns the gate's exit code.
 logic_gate_run() {
-  ( cd "$ROOT" && java -cp "$1" com.dawoer.npullm.LogicGate ) 2>&1
+  # --add-opens java.base/java.lang=ALL-UNNAMED: 桌面 JVM 上 ProcessImpl 是包私有类，
+  # JDK16+ 默认强封装，processPid() 的 pid 反射必须放开才能测（上游 run-jvm-test.sh 同款）。
+  ( cd "$ROOT" && java --add-opens java.base/java.lang=ALL-UNNAMED -cp "$1" com.dawoer.npullm.LogicGate ) 2>&1
 }
 
 # logic_gate_result_line <gate_output> — echo the LOGIC_GATE_RESULT line ("" if absent)
