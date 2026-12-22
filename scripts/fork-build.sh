@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# fork-build.sh — self-contained hybrid whole-APK build for the v1.5.5 fork.
+# fork-build.sh — self-contained hybrid whole-APK build for the v1.5.6 fork.
 #
 # Route (ADR-0006, ticket 01):
 #   - Java is compiled from app/src/main/java (Android 36 platform jar).
 #   - assets use the repository's app/src/main/assets (version injected in a
 #     staging copy, never the tracked files).
-#   - native libs and resources are taken from the official v1.5.5 release APK
+#   - native libs and resources are taken from the official v1.5.6 release APK
 #     (lib/* only; resources.arsc and res/ come from aapt2 link of our res/).
 #   - the result is signed with our own self-signed certificate (ADR-0005).
 #
@@ -30,11 +30,11 @@ BUILD="${POCKETORCA_BUILD_DIR:-/tmp/opencode/pocketorca-fork-build}"
 FORK_DIR=/root/.pocketorca-fork
 
 # ---- version single source of truth (ticket 04: vc226 search timeouts 3s) ----
-VC=249
-VN=1.5.5
+VC=276
+VN=1.5.6
 
 # ---- official upstream APK for native libs ----
-OFFICIAL_APK="${OFFICIAL_APK:-/mnt/sdcard/Download/ABDM/Programs/PocketOrca-LLM-v1.5.5-release.apk}"
+OFFICIAL_APK="${OFFICIAL_APK:-/mnt/sdcard/Download/ABDM/Programs/PocketOrca-LLM-v1.5.6-release.apk}"
 
 fail() { echo "FORK_BUILD_FAIL: $*" >&2; exit 1; }
 
@@ -57,6 +57,19 @@ extract_aar_classes() { # aar out.jar
   (cd "$d" && unzip -q "$aar" classes.jar) || fail "extract classes.jar from $aar"
   cp "$d/classes.jar" "$out"
   rm -rf "$d"
+}
+
+strip_jar_method_parameters() { # jar — strip MethodParameters from a prebuilt jar's class files
+  local jar="$1" d total
+  [ -f "$jar" ] && [ -s "$jar" ] || return 1
+  d="$(mktemp -d)"
+  (cd "$d" && unzip -q "$jar") || { rm -rf "$d"; fail "unzip $jar"; }
+  total="$(python3 "$ROOT/tools/strip-methodparameters.py" "$d" 2>/dev/null | sed -n 's/.*removed \([0-9]*\) attribute.*/\1/p')" \
+    || { rm -rf "$d"; fail "strip $jar"; }
+  (cd "$d" && zip -q -r "$jar.tmp" .) || { rm -rf "$d"; fail "rezip $jar"; }
+  mv "$jar.tmp" "$jar"
+  rm -rf "$d"
+  echo "  strip-methodparameters: $jar ($total removed)"
 }
 
 bootstrap_toolchain() {
@@ -102,6 +115,25 @@ bootstrap_toolchain() {
     extract_aar_classes "$aar" "$TC/$out"
   done
 
+  # LiteRT-LM SDK (v1.5.6 adds the LiteRT engine: LiteRtEngine/LiteRtServer import
+  # com.google.ai.edge.litertlm.*). 0.16.1 is the version whose Backend/CPU/GPU
+  # API matches the source — class file major v65 (javac 21 reads it); 0.21.0
+  # does not. Compile-time only: the native libs ship inside the release APK.
+  if [ ! -f "$TC/litertlm-android-0.16.1.jar" ]; then
+    fetch "https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/litertlm-android/0.16.1/litertlm-android-0.16.1.aar" \
+      "$TC/deps/litertlm-android-0.16.1.aar"
+    extract_aar_classes "$TC/deps/litertlm-android-0.16.1.aar" "$TC/litertlm-android-0.16.1.jar"
+  fi
+  # The 0.16.1 SDK jar is a prebuilt javac-21 artifact: 285 null-named implicit
+  # outer MethodParameters attributes across 72 classes, which d8 8.2.2 dies on
+  # (NPE in String.length). The app's own classes compile with --release 11 so
+  # they never emit it; upstream build.sh strips only nanohttpd, but a prebuilt
+  # SDK jar needs the same treatment. Stripped once, marker-gated.
+  if [ ! -f "$TC/litertlm-android-0.16.1.jar.stripped" ]; then
+    strip_jar_method_parameters "$TC/litertlm-android-0.16.1.jar"
+    touch "$TC/litertlm-android-0.16.1.jar.stripped"
+  fi
+
   # nanohttpd source (2.3.1) + utf8 fallback marker
   if [ ! -f "$TC/nanohttpd-src/fi/iki/elonen/NanoHTTPD.java" ]; then
     fetch "https://repo1.maven.org/maven2/org/nanohttpd/nanohttpd/2.3.1/nanohttpd-2.3.1-sources.jar" "$TC/deps/nanohttpd-2.3.1-sources.jar"
@@ -123,10 +155,22 @@ if 'vc205-utf8-fallback-from-src' not in s:
 print('ok')
 PY
 
+  # R8 9.6.3 D8 (upstream vc261): build-tools 34's d8 8.2.2 can't read the
+  # LiteRT-LM SDK jar (Java 21 bytecode, class v65 — NPE/UnsupportedClassVersion
+  # in the dex step); R8 9.6.3 handles v65+ and dexes all inputs in one pass.
+  if [ ! -f "$ROOT/tools/r8/r8-9.6.3.jar" ]; then
+    mkdir -p "$ROOT/tools/r8"
+    fetch "https://dl.google.com/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar" \
+      "$ROOT/tools/r8/r8-9.6.3.jar"
+  fi
+  [ "$(sha1sum "$ROOT/tools/r8/r8-9.6.3.jar" | cut -d' ' -f1)" = "09090b588cf8f8d2c7dcf3a785db3a9c40d62d5c" ] \
+    || fail "r8-9.6.3.jar checksum mismatch"
+
   # sanity: jars exist and are non-trivial
   for j in android.jar jsoup-1.17.2.jar kotlin-stdlib-1.9.24.jar \
            sherpa-onnx-1.12.15-classes.jar shizuku-api-13.1.0.jar \
-           shizuku-provider-13.1.5.jar shizuku-aidl-13.1.5.jar; do
+           shizuku-provider-13.1.5.jar shizuku-aidl-13.1.5.jar \
+           litertlm-android-0.16.1.jar; do
     [ -s "$TC/$j" ] || fail "missing $j in toolchain"
   done
   grep -q 'vc205-utf8-fallback-from-src' "$TC/nanohttpd-src/fi/iki/elonen/NanoHTTPD.java" \
@@ -162,8 +206,8 @@ ensure_keystore() {
 
 bootstrap_toolchain
 
-CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar"
-DEPS_INPUTS="$TC/jsoup-1.17.2.jar $TC/sherpa-onnx-1.12.15-classes.jar $TC/kotlin-stdlib-1.9.24.jar $TC/shizuku-api-13.1.0.jar $TC/shizuku-provider-13.1.5.jar $TC/shizuku-aidl-13.1.5.jar"
+CP="$TC/android.jar:$TC/jsoup-1.17.2.jar:$TC/sherpa-onnx-1.12.15-classes.jar:$TC/kotlin-stdlib-1.9.24.jar:$TC/shizuku-api-13.1.0.jar:$TC/shizuku-provider-13.1.5.jar:$TC/shizuku-aidl-13.1.5.jar:$TC/litertlm-android-0.16.1.jar"
+DEPS_INPUTS="$TC/jsoup-1.17.2.jar $TC/sherpa-onnx-1.12.15-classes.jar $TC/kotlin-stdlib-1.9.24.jar $TC/shizuku-api-13.1.0.jar $TC/shizuku-provider-13.1.5.jar $TC/shizuku-aidl-13.1.5.jar $TC/litertlm-android-0.16.1.jar"
 
 # ---- stage assets (never touch tracked files) ----
 rm -rf "$BUILD"
@@ -225,11 +269,17 @@ javac --release 11 -encoding UTF-8 -cp "$CP" -d "$BUILD/logic-classes" \
 [ -f "$BUILD/logic-classes/com/dawoer/npullm/LogicGate.class" ] || fail "LogicGate.class missing"
 # test-libs/org-json.jar must precede android.jar so the real JSONObject wins over the SDK stub;
 # jsoup is a real dependency of SearchService (parseBaiduSerp etc.) and must be on the run path too
-(cd "$REPO" && java -cp "$BUILD/logic-classes:$REPO/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar" \
+(cd "$REPO" && java --add-opens java.base/java.lang=ALL-UNNAMED \
+  -cp "$BUILD/logic-classes:$REPO/test-libs/org-json.jar:$TC/jsoup-1.17.2.jar:$TC/android.jar:$TC/litertlm-android-0.16.1.jar:$TC/kotlin-stdlib-1.9.24.jar" \
   com.dawoer.npullm.LogicGate) || fail "logic gate"
 
-echo "== strip MethodParameters (javac 21 inner-class pitfall; only nanohttpd, like upstream) =="
-strip_method_parameters "$BUILD/classes/fi/iki/elonen"
+echo "== strip MethodParameters (javac 21 inner-class implicit-outer-param pitfall) =="
+# Strips the whole app compile output, not just nanohttpd: the v1.5.6 TTS
+# redo added SpeechTts$StreamCb (and the LiteRT SDK jar is a prebuilt javac-21
+# artifact), and d8 8.2.2 crashes on any class whose non-static inner-class
+# constructor carries a null-named implicit outer MethodParameters entry.
+# The attribute only feeds reflection Parameter.getName(); removing it is safe.
+strip_method_parameters "$BUILD/classes"
 if javap -v -p "$BUILD/classes/fi/iki/elonen/NanoHTTPD\$ClientHandler.class" \
   | grep -q 'MethodParameters:'; then
   fail "MethodParameters still present in NanoHTTPD\$ClientHandler"
@@ -238,8 +288,9 @@ fi
 echo "== jar classes =="
 jar cf "$BUILD/classes.jar" -C "$BUILD/classes" .
 
-echo "== d8 =="
-bash "$BT/d8.x86_64" --release --lib "$TC/android.jar" --min-api 29 \
+echo "== d8 (R8 9.6.3) =="
+java -cp "$ROOT/tools/r8/r8-9.6.3.jar" com.android.tools.r8.D8 --release \
+  --lib "$TC/android.jar" --min-api 29 \
   --output "$BUILD/dex" "$BUILD/classes.jar" $DEPS_INPUTS \
   || fail "d8"
 [ -f "$BUILD/dex/classes.dex" ] || fail "classes.dex missing"

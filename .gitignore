@@ -31,6 +31,9 @@ templog/
 tools/gadget/build/
 *.agent.bundle.js
 
+# R8 9.6.3 D8 jar — self-provisioned by fork-build.sh (downloaded artifact)
+tools/r8/
+
 # Python (crap.py / wiring-check)
 __pycache__/
 *.pyc

@@ -72,19 +72,27 @@ LIBDIR="$tmp/lib/arm64-v8a"
 N=$(ls "$LIBDIR" | wc -l)
 [ "$N" -ge 30 ] || fail "too few native libs: $N"
 for required in libllamaserver.so libjnisrv.so libsherpa-onnx-jni.so \
-                libggml-opencl.so libOCLstub.so libllama-server-impl.so \
+                libOCLstub.so libllama-server-impl.so \
                 libcdsprpc.so libc++.so libonnxruntime.so; do
   [ -f "$LIBDIR/$required" ] || fail "missing native lib: $required"
 done
-ok "native libs count ($N) + required set"
+# v1.5.6 (vc276) renamed the llama.cpp backends to liblxgg-* (vc248: cpu/opencl/
+# hexagon 改 liblxgg 前缀, bmoe-server 扫描隔离); v1.5.5 was libggml-opencl.so.
+# Accept whichever the build carries.
+OCLLIB=""
+for cand in liblxgg-opencl.so libggml-opencl.so; do
+  [ -f "$LIBDIR/$cand" ] && { OCLLIB="$cand"; break; }
+done
+[ -n "$OCLLIB" ] || fail "missing native lib: liblxgg-opencl.so / libggml-opencl.so"
+ok "native libs count ($N) + required set ($OCLLIB)"
 
 # ---- native closure invariants ----
 RE=readelf
-# libggml-opencl must NEED libOpenCL.so and not the stub
-"$RE" -d "$LIBDIR/libggml-opencl.so" | grep -q 'NEEDED.*\[libOpenCL\.so\]' \
-  || fail "libggml-opencl missing NEEDED libOpenCL.so"
-"$RE" -d "$LIBDIR/libggml-opencl.so" | grep -q 'libOCLstub' \
-  && fail "libggml-opencl still references libOCLstub"
+# the OpenCL backend must NEED libOpenCL.so and not the stub
+"$RE" -d "$LIBDIR/$OCLLIB" | grep -q 'NEEDED.*\[libOpenCL\.so\]' \
+  || fail "$OCLLIB missing NEEDED libOpenCL.so"
+"$RE" -d "$LIBDIR/$OCLLIB" | grep -q 'libOCLstub' \
+  && fail "$OCLLIB still references libOCLstub"
 # libOCLstub SONAME must be libOpenCL.so
 "$RE" -d "$LIBDIR/libOCLstub.so" | grep -q 'SONAME.*\[libOpenCL\.so\]' \
   || fail "libOCLstub SONAME not libOpenCL.so"
@@ -99,7 +107,8 @@ bad = []
 for f in sorted(os.listdir(d)):
     if not f.endswith('.so'):
         continue
-    if f.startswith('libggml-htp-v') or f.startswith('lbmlibggml-htp-v'):
+    if f.startswith('libggml-htp-v') or f.startswith('lbmlibggml-htp-v') \
+            or f.startswith('sbmggml-htp-v'):
         continue
     p = os.path.join(d, f)
     out = subprocess.run(['readelf','-l','-W',p], capture_output=True, text=True).stdout
