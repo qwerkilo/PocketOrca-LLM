@@ -56,9 +56,9 @@ c() { printf '%s%s%s' "$2" "$1" "$NC"; }   # c "text" color
 SEAM_SKIP=42
 TOTAL=10
 PASSED=0; FAILED=0; SKIPPED=0
-declare -a SEAM_NAMES=(dummy logic-gate fork-verify test-fork-gate playwright site-audit i18n-audit shellcheck test-logic-gate test-wiring)
-declare -a SEAM_STATES=(dummy dummy dummy dummy dummy dummy dummy dummy dummy dummy)
-declare -a SEAM_TIMES=(dummy 0 0 0 0 0 0 0 0 0 0)
+declare -a SEAM_NAMES=(dummy logic-gate fork-verify test-fork-gate playwright site-audit i18n-audit shellcheck test-logic-gate test-wiring bridge-args)
+declare -a SEAM_STATES=(dummy dummy dummy dummy dummy dummy dummy dummy dummy dummy dummy)
+declare -a SEAM_TIMES=(dummy 0 0 0 0 0 0 0 0 0 0 0)
 
 run_seam() {  # idx name fn
   local idx="$1" name="$2" fn="$3" rc=0 start end secs
