@@ -1,6 +1,6 @@
 # 质量报告 — 9 项指标
 
-> 本版本：`1f79f62`（分支 `master`），采集于 2026-12-22 07:52:08 UTC。
+> 本版本：`d44bfa3`（分支 `master`），采集于 2026-12-22 14:17:01 UTC。
 > 由 `tools/quality/metrics.sh` 在 qa-gate（ticket 04）之后自动产出；
 > 这是**报告不是门**——任何指标不可得记为 `n/a` 并注明原因，绝不判失败。
 > CRaP 代理指标（ticket 06）在下方独立段落，报警只标注不判失败。
@@ -11,7 +11,7 @@
 | JS 行为断言 | 116 | chat-refs-test 28/0 + chat-search-test 23/0 + chat-reasoning-test 38/0 + chat-md-test 27/0 = 116 断言（4 缝全绿） |
 | site-audit HARD/SOFT | 0/20 | HARD=0 / SOFT=20（66 组合八维审计，exit 0） |
 | i18n 缺键 | 33 | 原始缺键数（基线 33=已知缺键，超过即新键引入；exit 1） |
-| APK 确定性 sha | f2328cb511d91bd315bc74b3606911945d0cb4f2809697b19e30b8ab8d8d8ec9 | PocketOrca-LLM-v1.5.6-fork-vc276.apk |
+| APK 确定性 sha | 4c275f3f4c4b9930aab22a09f58a44beb13f5ad21cfa190b3e161dd5e6f71134 | PocketOrca-LLM-v1.5.6-fork-vc276.apk |
 | shellcheck 错误 | 0 | ShellCheck - shell script analysis tool severity=error，scripts/*.sh scripts/lib/*.sh（exit 0） |
 | 校验门 / 门自测 | VERIFY_OK / GATE_TEST_OK | fork-verify=VERIFY_OK；test-fork-gate=GATE_TEST_OK |
 | 漏接线数 | 0 | MUST-WIRE 集大小（163/87 main/gate，exit 0） |
