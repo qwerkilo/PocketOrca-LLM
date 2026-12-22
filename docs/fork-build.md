@@ -172,6 +172,15 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
   `Symbol nftw not found` 警告，但功能正常（已用实际 compile/link/zipalign 验证）。
 - **`chmod +x` 在 sdcard 文件系统不生效**：本仓库在 /mnt/sdcard，脚本不可执行位不持久，
   一律用 `bash scripts/...` 调用。
+- **`window.bridge` 拦截器计数必须含方法名（vc276 启动卡死根因，b3a43cc）**：
+  `bridge("startServer", …15 实参)` 的 `arguments.length` 是 **16**（含 `"startServer"` 方法名），
+  不是 15。fork 追加段（app.js 行 216）的拦截器条件若按「方法名后的实参数」写
+  （`a.length===15`），条件永不匹配 → 补参（思考强度 / DSpark drafter / p-min）永不 push →
+  原生 18 参 `startServer` 从未执行 → UI 卡「正在启动」、app 内日志空（无 `[cmd]`/`[health]`/`[kv]`）。
+  Chromium JavaBridge 不补齐缺参：桥内 `apply()` 抛异常被 line 1 `bridge()` 的 catch 吞掉返回
+  null，任何桥接错误都静默（真机验证：15 参→`null`，18 参→`{"ok":true}` 且 state→starting）。
+  修复：条件写 `a.length===16`。**勿回退**：拦截器计数含方法名，且桥接参数变动必须按
+  「含方法名的数组长度」重算。
 
 ## 装机指引（自有签名，ADR-0005）
 
