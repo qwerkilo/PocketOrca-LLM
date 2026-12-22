@@ -1,7 +1,7 @@
 # fork 自包含构建与产物校验（ADR-0006 落地，ticket 01）
 
 本 fork 的构建路线是**混合整包构建**：Java 从仓库源码全量编译成 dex，assets 用仓库文件，
-原生库从官方 v1.5.5 发布 APK 原样复制，资源（`res/` 与 `resources.arsc`）由仓库 v1.5.5 源码
+原生库从官方 v1.5.6 发布 APK 原样复制，资源（`res/` 与 `resources.arsc`）由仓库 v1.5.6 源码
 `app/src/main/res/` 经 `aapt2 link` 生成（与官方 APK 内资源同源同版本），结果用**自有证书**签名。
 
 上游 `scripts/build.sh` / `scripts/build-verify.sh` 硬编码作者机器路径
@@ -13,7 +13,7 @@
 ```bash
 # 1) 构建（幂等；工具链与证书缓存在 ~/.pocketorca-fork，构建在 /tmp 暂存目录完成）
 bash scripts/fork-build.sh
-# 产物: build/fork/PocketOrca-LLM-v1.5.5-fork-vc224.apk   （VC 随 ticket 递增，见脚本顶部 VC=）
+# 产物: build/fork/PocketOrca-LLM-v1.5.6-fork-vc276.apk   （VC 随 ticket 递增，见脚本顶部 VC=）
 # 尾部打印 FORK_BUILD_OK + sha256；任何关键不变量失败即失败（FORK_BUILD_FAIL）
 # 构建内置 JVM 逻辑门禁（LogicGate）：全绿才继续，见下方「JVM 逻辑门禁」
 
@@ -23,7 +23,7 @@ bash scripts/fork-verify.sh
 # 3) 校验门自测（正反两向：真品必须 PASS，两个篡改副本必须 FAIL）
 bash scripts/test-fork-gate.sh
 
-# 4) 聚合质量门（出包后、装机前必跑；9 项全绿 = 可交付前提，见「聚合质量门」）
+# 4) 聚合质量门（出包后、装机前必跑；10 项全绿 = 可交付前提，见「聚合质量门」）
 bash scripts/qa-gate.sh
 
 # 5) 逻辑门正反自测（原样 → 全绿；篡改一处 → 门必红）
@@ -34,8 +34,8 @@ bash scripts/test-logic-gate.sh
 
 | 字段 | 值 |
 |---|---|
-| 路径 | `build/fork/PocketOrca-LLM-v1.5.5-fork-vc245.apk` |
-| sha256 | `5aba0136c42b01c895bbf42f25d7e93fbea39d202d19b8e74db539add8eac24b` |
+| 路径 | `build/fork/PocketOrca-LLM-v1.5.6-fork-vc276.apk` |
+| sha256 | `d8e7bfa90a8bf24f8ac8d5e1513efcfe3fbc08915a17f2c0f1e4eca00749f09e` |
 | 大小 | 128,869,740 bytes（~123 MB） |
 | 签名证书 | `CN=PocketOrca Fork, OU=dev, O=local, C=TW`（SHA-256 指纹 `de9cee63d8c2e7c41e61691309bdcb47df9cae2548b384ac85227b9034ddbf43`） |
 
@@ -47,7 +47,7 @@ bash scripts/test-logic-gate.sh
 
 - `POCKETORCA_TOOLCHAIN`（默认 `/root/.pocketorca-fork/toolchain`）：依赖缓存目录。
 - `POCKETORCA_BUILD_DIR`（默认 `/tmp/opencode/pocketorca-fork-build`）：构建暂存目录，每次清空。
-- `OFFICIAL_APK`（默认 `/mnt/sdcard/Download/ABDM/Programs/PocketOrca-LLM-v1.5.5-release.apk`）：原生库来源。
+- `OFFICIAL_APK`（默认 `/mnt/sdcard/Download/ABDM/Programs/PocketOrca-LLM-v1.5.6-release.apk`）：原生库来源。
 
 ## 版本号单一来源
 
@@ -143,8 +143,8 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
 
 ## 聚合质量门（qa-gate.sh，spec q12/q14）
 
-`scripts/qa-gate.sh` 把 9 个校验项**串行聚合**成一条命令（任一非 0 → exit 1；全绿 → exit 0 +
-`QA_GATE_RESULT: N/9 passed`）：
+`scripts/qa-gate.sh` 把 10 个校验项**串行聚合**成一条命令（任一非 0 → exit 1；全绿 → exit 0 +
+`QA_GATE_RESULT: N/10 passed`）：
 
 | # | seam | 内容 | 独立运行前提 |
 |---|---|---|---|
@@ -157,6 +157,7 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
 | 7 | shellcheck | `scripts/*.sh` + `scripts/lib/*.sh` 在 severity=error（0 error 才过；工具缺失 → SKIP，不判失败） | shellcheck（可缺） |
 | 8 | test-logic-gate | 逻辑门正反自测（真品 PASS + 篡改副本 FAIL，throwaway 树） | 工具链就绪 |
 | 9 | test-wiring | 漏接线检测门正反自测（main() 独有测试判红、全接线判绿） | python3 |
+| 10 | bridge-args | JS→native 桥实参个数不变量（`tools/bridge-args-check.py` 锁 `a.length === 1 + native_params − padding`；vc276 卡「启动中」根因） | python3 |
 
 - **出包后、装机前独立运行**（q14）：不接进 `fork-build.sh`，不阻塞出包；Java 侧不变量
   仍由 fork-build 内联逻辑门守着，UI 侧校验挡在出包之后、不会毁掉一个能装好的包。
@@ -164,7 +165,7 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
   流程约定依赖）。
 - 环境变量：`I18N_BASELINE`（缺键基线，默认 33）、`POCKETORCA_TOOLCHAIN`、`POCKETORCA_BUILD_DIR`、
   `PW_CORE_DIR`（playwright-core 目录，默认 `/tmp/opencode/pw`）。可选首个参数 = APK 路径。
-- **逻辑门正反自测** `scripts/test-logic-gate.sh`：正向跑原样逻辑门（应 700/0 PASS），
+- **逻辑门正反自测** `scripts/test-logic-gate.sh`：正向跑原样逻辑门（应 1864/0 PASS），
   反向在临时副本给 `LogicGate.main()` 注入一个抛异常的 `run("tamperedSelfTest", …)`、
   只重编译该副本并让它遮蔽真实类（classpath 前置），跑门应 FAIL（非 0 + `FAIL tamperedSelfTest`）；
   篡改只在 throwaway 树，从不碰跟踪文件。证明门不会无理由绿灯。
@@ -197,10 +198,10 @@ SHOT=/tmp/opencode/refs-shot.png node tools/chat-refs-test.mjs
 ## 装机指引（自有签名，ADR-0005）
 
 ```bash
-# 1) 卸载官方 v1.5.5（不同签名不能覆盖安装；应用内数据清空，外部存储模型文件保留）
+# 1) 卸载官方 v1.5.6（不同签名不能覆盖安装；应用内数据清空，外部存储模型文件保留）
 adb uninstall com.dawoer.npullm
 # 2) 安装本 fork 包
-adb install build/fork/PocketOrca-LLM-v1.5.5-fork-vc245.apk
+adb install build/fork/PocketOrca-LLM-v1.5.6-fork-vc276.apk
 ```
 
 应用内设置（服务器地址、模型配置等）会清空，需重新配置；`/sdcard/.../models` 下的模型文件不受影响。

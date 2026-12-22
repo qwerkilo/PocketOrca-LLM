@@ -8,7 +8,7 @@ llama.cpp（Hexagon NPU · Adreno GPU · CPU）· MOE 专家流式 · LiteRT 三
 
 永久免费 · 无广告 · 无内购
 
-[下载最新版](../../releases/latest) · [使用手册](docs/USER-GUIDE-zh.md) · [发布说明](docs/RELEASE-NOTES-v1.5.6.md) · [Fork 构建 v1.5.5（vc244）](docs/RELEASE-NOTES-fork-vc244.md) · [报告问题](../../issues)
+[下载最新版](../../releases/latest) · [使用手册](docs/USER-GUIDE-zh.md) · [发布说明](docs/RELEASE-NOTES-v1.5.6.md) · [Fork 构建 v1.5.6（vc276）](docs/RELEASE-NOTES-fork-vc276.md) · [报告问题](../../issues)
 
 [English](README.md)
 

@@ -8,7 +8,7 @@ llama.cpp (Hexagon NPU · Adreno GPU · CPU) · MOE expert streaming · LiteRT �
 
 Free forever · No ads · No in-app purchases
 
-[Download latest](../../releases/latest) · [User Guide](docs/USER-GUIDE.md) · [Release notes](docs/RELEASE-NOTES-v1.5.6.en.md) · [Fork build v1.5.5 (vc244)](docs/RELEASE-NOTES-fork-vc244.en.md) · [Report an issue](../../issues)
+[Download latest](../../releases/latest) · [User Guide](docs/USER-GUIDE.md) · [Release notes](docs/RELEASE-NOTES-v1.5.6.en.md) · [Fork build v1.5.6 (vc276)](docs/RELEASE-NOTES-fork-vc276.en.md) · [Report an issue](../../issues)
 
 [中文](README.zh-CN.md)
 

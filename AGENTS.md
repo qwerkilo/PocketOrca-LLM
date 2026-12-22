@@ -7,12 +7,13 @@
 - `app/src/main/assets/app.js` 是 187 行 / 175 KB 压缩产物：第 1 行 ≈135 KB 是上游压缩块，第 2–187 行 ≈15.7 KB 是可读的 fork 追加代码（IIFE + I18N 词典）。`grep`/`Read` 第 1 行会整行吐出；需要看片段用 python 切片或 `grep -o`，改动用精确字符串替换。
 - `.codegraph/` 是本地索引数据，不入库；不需要再 `codegraph init`。
 
-## Fork 上下文（v1.5.5）
+## Fork 上下文（v1.5.6）
 
-- 当前是 `qwerkilo/PocketOrca-LLM` 的 v1.5.5 源码（HEAD `bc70aaf`，vc223），不是旧的 v1.5.0 fork。旧 fork 的 `mod/`、1010 断言测试、CSS、ADR 已不在磁盘。
-- 动手前先读 `CONTEXT.md`、`GLOSSARY.md`、`docs/upstream-sync-v155-design.md` 与 `docs/adr/`（0001–0007）。既定顺序：先带回行为修复（`--alias`、搜索参考文献来源块、搜索等待 20s / 原生超时 3s、测速真机验证后决定去留）→ 出包装机 → 再全站重建 C 玻璃终端 UI（覆盖 11 个页面）→ 再出包装机。
+- 当前是 `qwerkilo/PocketOrca-LLM` 的 **v1.5.6** 源码（HEAD `f9cf7bf`，vc276，上游合并 `4bb72a1`），不是旧的 v1.5.0 fork。旧 fork 的 `mod/`、1010 断言测试、CSS、ADR 已不在磁盘。v1.5.6 里程碑已收口：合并 → 逻辑门 1864/0 → 构建 `9445e76` → 校验 VERIFY_OK → 装机 → 启动卡住修复 `b3a43cc` → retro `1f79f62` → qa-gate 10/10 → 发布 `fork-vc276`（tag `f9cf7bf`）。
+- 动手前先读 `CONTEXT.md`、`GLOSSARY.md`、`docs/upstream-sync-v155-design.md` 与 `docs/adr/`（0001–0009）。v1.5.6 新增第三推理引擎 **LiteRT**（`.litertlm`，`LiteRtEngine`，CPU/NPU/GPU）；上游 llama.cpp 后端改名 `liblxgg-*`，校验门先探 `liblxgg-opencl` 再探 `libggml-opencl`。
 - 构建路线是混合整包构建（ADR-0006，已由 ticket 01 实现）：Java 从源码编译成 dex，assets 用仓库文件，原生库从官方 APK 原样复制，资源由仓库 `res/` 经 aapt2 link 生成，自有证书签名（ADR-0005）。真实命令与工具链/依赖/校验门/装机指引见 `docs/fork-build.md`：`bash scripts/fork-build.sh` → `bash scripts/fork-verify.sh`（产物校验门，PASS 才可交付）→ `bash scripts/test-fork-gate.sh`（门自测，正反两向）。不要直接依赖上游 `scripts/build.sh`：它硬编码作者机器路径（`/home/dawoer/npu-llm-apk`、`~/llama-apk/sdk/...`、`~/.annpu-sign.env`），并需要仓库里没有的 `libs-vendored/`、`mtp16-stage/`、`bmoe-dist/`，以及需从 Release 附件下载的 `ocl-libs`。`scripts/build-verify.sh` 同样硬编码作者路径。
-- 我们的自建包用自有签名，安装前必须先卸载官方 v1.5.5（`com.dawoer.npullm`），应用内数据清空；模型文件在外部存储不受影响。
+- 我们的自建包用自有签名，安装前必须先卸载官方 v1.5.6（`com.dawoer.npullm`），应用内数据清空；模型文件在外部存储不受影响。
+- **桥封装层计数实参含方法名**（vc276 真机撞出）：`window.bridge` 拦截器（app.js 行 ~216）条件用 `a.length`（含方法名）；缺参时 Chromium JavaBridge 不补齐且 line 1 `bridge()` 的 catch 静默吞异常返回 null——实参个数不匹配零输出、卡「启动中」+ app 内日志空（`b3a43cc` 修复）。锁在 `tools/bridge-args-check.py`（qa-gate 第 10 缝）与 `testVc276BridgeArgCount`（逻辑门）；拦截器个数不符时 `console.warn`（logcat PoTts）。
 
 ## 代码地图与约定
 
