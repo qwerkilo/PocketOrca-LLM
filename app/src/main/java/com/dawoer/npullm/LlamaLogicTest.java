@@ -472,6 +472,8 @@ public final class LlamaLogicTest {
                 "vc276B: the 3 padded args (effort/draft/pMin) are still pushed");
         eq(js.contains("startServer\"&&a.length===15"), false,
                 "vc276C: the old 15-condition is gone (would never match)");
+        eq(js.contains("[bridge] startServer arg count \"+a.length+\" != 16"), true,
+                "vc276D: the arg-count diagnostic warn is present (surfaces mismatches in logcat)");
     }
 
     /** vc243: when the model's Jinja rejects the chosen reasoning effort with an

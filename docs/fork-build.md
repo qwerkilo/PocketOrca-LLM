@@ -105,6 +105,18 @@ bash scripts/test-logic-gate.sh
 - 版本号变更后：新增 `testVcNNN()` 并把 `testVcNNN();` 加进 `LlamaLogicTest.main()` 与 `LogicGate`
   （上游惯例：`build.sh` grep `testVcNNN();` 标记）。
 
+**手动跑一次（最小可跑例子）**——`ROOT`/`TC` 必须在 **source 之前**定义（`logic-gate.sh` 在 source 时
+就用它们算 `LOGIC_GATE_RUN_CP`/`LOGIC_GATE_GATE_SRC`，事后定义会得到 `/tools/logic/LogicGate.java`
+这类空根路径）；单步是 `run_logic_gate "$BUILD"`（内部先 `logic_gate_compile` 再 `logic_gate_run`）：
+
+```bash
+ROOT=$PWD TC=/root/.pocketorca-fork/toolchain BUILD=/tmp/opencode/v156-gate bash -c '
+  source scripts/lib/logic-gate.sh
+  rm -rf "$BUILD"; mkdir -p "$BUILD"
+  run_logic_gate "$BUILD"
+'   # 期望输出尾行 LOGIC_GATE_RESULT: N passed, 0 failed
+```
+
 ## 浏览器行为测试缝（无头 Chromium，ticket 03 起）
 
 纯前端行为（assets 里的 `index.html` + `app.js`）不进 APK 的 dex 逻辑门，所以另有一条缝：

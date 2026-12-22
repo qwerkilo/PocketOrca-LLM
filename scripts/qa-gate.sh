@@ -54,7 +54,7 @@ fi
 c() { printf '%s%s%s' "$2" "$1" "$NC"; }   # c "text" color
 
 SEAM_SKIP=42
-TOTAL=9
+TOTAL=10
 PASSED=0; FAILED=0; SKIPPED=0
 declare -a SEAM_NAMES=(dummy logic-gate fork-verify test-fork-gate playwright site-audit i18n-audit shellcheck test-logic-gate test-wiring)
 declare -a SEAM_STATES=(dummy dummy dummy dummy dummy dummy dummy dummy dummy dummy)
@@ -238,6 +238,19 @@ seam_test_wiring() {
 }
 
 # ============================================================================
+# 10. bridge-args — JS→native bridge arg-count invariant. Locks the vc276
+#    off-by-one class of bug (b3a43cc): native startServer param count must
+#    equal the interceptor's expected a.length - 1 (method name) + padding.
+# ============================================================================
+seam_bridge_args() {
+  local out rc
+  out="$(python3 "$ROOT/tools/bridge-args-check.py" 2>&1)"; rc=$?
+  echo "$out" | sed 's/^/  /'
+  [ "$rc" -eq 0 ] || return 1
+  return 0
+}
+
+# ============================================================================
 # report stage (ticket 05) — only after every seam passed. metrics.sh is a
 #    REPORT, not a gate: a report that cannot be produced never turns a green
 #    gate red (its exit code is ignored here).
@@ -276,6 +289,7 @@ run_seam 6 i18n-audit seam_i18n
 run_seam 7 shellcheck seam_shellcheck
 run_seam 8 test-logic-gate seam_test_logic_gate
 run_seam 9 test-wiring seam_test_wiring
+run_seam 10 bridge-args seam_bridge_args
 
 # ---- summary ----
 color_of() { case "$1" in PASS) printf '%s' "$GREEN";; FAIL) printf '%s' "$RED";; SKIP) printf '%s' "$YELLOW";; *) printf '%s' "$NC";; esac; }
