@@ -216,7 +216,7 @@ window.wsRenderRefs=function(bubble,refs){if(!bubble||!refs||!refs.length)return
   // bridge interceptor: startServer 15->18 args, chatStart injects reasoning_effort
   var __br=window.bridge;
   if(typeof __br==="function")window.bridge=function(){var a=Array.prototype.slice.call(arguments);
-    if(a[0]==="startServer"&&a.length===15){var t=window.__wsStartTail(a[14]||"");a.push(t[1],t[2],t[3])}
+    if(a[0]==="startServer"&&a.length===16){var t=window.__wsStartTail(a[14]||"");a.push(t[1],t[2],t[3])}
     else if(a[0]==="chatStart"){var body=("string"==typeof a[1])?JSON.parse(a[1]||"{}"):a[1];if(body&&typeof body==="object"){if(!body.chat_template_kwargs||typeof body.chat_template_kwargs!=="object")body.chat_template_kwargs={};if(thinkLevel==="off"){delete body.chat_template_kwargs.reasoning_effort;body.chat_template_kwargs.enable_thinking=false}else{body.chat_template_kwargs.reasoning_effort=effortClamp(thinkLevel)}}a[1]=("string"==typeof arguments[1])?JSON.stringify(body):body}
     return __br.apply(window,a)};
   // vc236: search-outcome writer (upstream's onWsResult no longer sets these)
