@@ -76,6 +76,7 @@ public final class LogicGate {
         run("testVc254McpDataLayer", () -> LlamaLogicTest.testVc254McpDataLayer());
         run("testVc255ToolUi", () -> LlamaLogicTest.testVc255ToolUi());
         run("testVc256SpeechAudio", () -> LlamaLogicTest.testVc256SpeechAudio());
+        run("testVc276BridgeArgCount", () -> LlamaLogicTest.testVc276BridgeArgCount());
         // testVc213 (upstream v1.5.6 版): 读 App 源码断言 MCP key 重置/tts_speak/messages_send，
         // 全部是仓内文件，可运行 → 接线（vc212/261 读仓外 vendor 产物，见 wiring-check UNWIREABLE）。
         run("testVc213", () -> LlamaLogicTest.testVc213());

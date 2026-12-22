@@ -215,6 +215,7 @@ public final class LlamaLogicTest {
         testVc254McpDataLayer();
         testVc255ToolUi();
         testVc256SpeechAudio();
+        testVc276BridgeArgCount();
         System.out.println("\nRESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
@@ -451,6 +452,26 @@ public final class LlamaLogicTest {
                 java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
         eq(js.contains("value.replace(/[\\r\\n\\0]/g,\" \"),effortClamp(thinkLevel),(draft&&draft.path)||\"\",window._draftPMin())"), true,
                 "vc242F5: JS sends the clamped level + the draft args to startServer");
+    }
+
+    /** vc276 (v1.5.6 merge): the bridge interceptor that pads the 3 startServer args
+     *  (reasoning effort, DSpark drafter path, drafter p-min) must key off
+     *  arguments.length INCLUDING the method name. bridge("startServer", ...15 args) is
+     *  16 entries, not 15 — an a.length===15 condition never matched, so the 3 args were
+     *  never pushed and the native 18-param startServer never ran: the app sat at
+     *  「正在启动」 with an empty in-app log (no [cmd]/[health]/[kv]). Chromium's
+     *  JavaBridge does not pad short calls; the throw was swallowed by line 1 bridge().
+     *  Regression guard for b3a43cc (see docs/fork-build.md 已知坑). */
+    static void testVc276BridgeArgCount() throws Exception {
+        System.out.println("== vc276: startServer bridge interceptor counts the method name ==");
+        String js = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/assets/app.js")), "UTF-8");
+        eq(js.contains("startServer\"&&a.length===16"), true,
+                "vc276A: the interceptor condition counts the method name (16, not 15)");
+        eq(js.contains("a.push(t[1],t[2],t[3])"), true,
+                "vc276B: the 3 padded args (effort/draft/pMin) are still pushed");
+        eq(js.contains("startServer\"&&a.length===15"), false,
+                "vc276C: the old 15-condition is gone (would never match)");
     }
 
     /** vc243: when the model's Jinja rejects the chosen reasoning effort with an
